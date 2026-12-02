@@ -481,7 +481,9 @@ pub enum Command {
     ShapesDetachLines { ids: Vec<u64>, width_mm: f64 },
     /// Nesting (Silhouette's Nesting panel): pack the selected shapes onto the page as
     /// tightly as they go, `spacing_mm` apart, turning them in `rotation_step_deg` steps (0 keeps
-    /// them upright). One undo step; an error when they do not fit on the page.
+    /// them upright). `voxel_mm` above zero packs rasterised shapes on that cell size so concave
+    /// pieces can use the gaps; 0 uses bounding boxes. One undo step; an error when they do not
+    /// fit on the page.
     #[serde(rename = "shapes.nest")]
     ShapesNest {
         ids: Vec<u64>,
@@ -489,6 +491,8 @@ pub enum Command {
         spacing_mm: f64,
         #[serde(default)]
         rotation_step_deg: f64,
+        #[serde(default)]
+        voxel_mm: f64,
     },
     /// Cut the shapes along the straight line `from` → `to` (Silhouette's Knife). `solid`
     /// separates closed shapes into closed pieces with `gap_mm` between them; `outline` splits
@@ -2019,6 +2023,7 @@ impl Engine {
                 ids,
                 spacing_mm,
                 rotation_step_deg,
+                voxel_mm,
             } => {
                 const NAME: &str = "shapes.nest";
                 let ids = unique_ids(&ids, NAME)?;
@@ -2030,6 +2035,7 @@ impl Engine {
                     page,
                     spacing_mm,
                     rotation_step_deg,
+                    voxel_mm,
                 )
                 .map_err(|e| EngineError::Invalid(format!("{NAME}: {e}")))?;
                 let mut moved = Vec::new();
@@ -4290,6 +4296,7 @@ mod tests {
                 ids: ids.clone(),
                 spacing_mm: 2.0,
                 rotation_step_deg: 0.0,
+                voxel_mm: 1.0,
             })
             .unwrap();
         let (w, h) = (engine.doc.board.width_mm, engine.doc.board.height_mm);

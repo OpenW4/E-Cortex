@@ -320,6 +320,13 @@ const EFFECTS: &[EffectDef] = &[
                 180.0,
                 "°",
             ),
+            num(
+                "voxel_mm",
+                "Voxel cell (0 = bounding boxes)",
+                0.0,
+                10.0,
+                "mm",
+            ),
         ],
     },
     EffectDef {
@@ -574,7 +581,9 @@ fn defaults(kind: EffectKind) -> Map<String, Value> {
         }
         EffectKind::LeatherPunch => Ok(json!({"diameter_mm": 3.0, "spacing_mm": 3.5})),
         EffectKind::ReleaseEffects => Ok(json!({})),
-        EffectKind::Nesting => Ok(json!({"spacing_mm": 2.0, "rotation_step_deg": 90.0})),
+        EffectKind::Nesting => {
+            Ok(json!({"spacing_mm": 2.0, "rotation_step_deg": 90.0, "voxel_mm": 1.0}))
+        }
     };
     match value {
         Ok(Value::Object(map)) => map,

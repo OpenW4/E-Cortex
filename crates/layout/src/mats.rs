@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use stencilcraft_doc::{Document, GroupKind, OperationKind};
 
 use crate::machines::{MachineProfile, MarkStyle, machine};
+use crate::voxel::{self, Part};
 use crate::{Result, check_range, invalid};
 
 const IN: f64 = 25.4;
@@ -573,6 +574,7 @@ pub fn nest_on_page(
     page: Rect,
     spacing_mm: f64,
     rotation_step_deg: f64,
+    voxel_mm: f64,
 ) -> Result<Vec<(Vec<u64>, Affine)>> {
     check_range(spacing_mm, 0.0, 100.0, "spacing_mm")?;
     if rotation_step_deg != 0.0 {
@@ -582,6 +584,9 @@ pub fn nest_on_page(
             180.0,
             "rotation_step_deg (0 for none)",
         )?;
+    }
+    if voxel_mm != 0.0 {
+        check_range(voxel_mm, 0.25, 10.0, "voxel_mm (0 for bounding boxes)")?;
     }
     if !(page.width() > 0.0
         && page.height() > 0.0
@@ -600,11 +605,41 @@ pub fn nest_on_page(
     if pieces.len() > MAX_PIECES {
         return invalid(format!("more than {MAX_PIECES} pieces to nest"));
     }
+    let angles = angles(rotation_step_deg, true);
+    if voxel_mm > 0.0 {
+        let parts: Vec<Part<'_>> = pieces
+            .iter()
+            .map(|p| Part {
+                paths: &p.paths,
+                bounds: p.bounds,
+            })
+            .collect();
+        if let Some(outcome) = voxel::pack(&parts, &angles, page, voxel_mm, spacing_mm)
+            && outcome.unplaced.is_empty()
+            && outcome.placed.len() == pieces.len()
+        {
+            let mut out = Vec::with_capacity(outcome.placed.len());
+            for placed in outcome.placed {
+                let Some(piece) = pieces.get(placed.index) else {
+                    continue;
+                };
+                let (rot, rb) = piece.rotated(placed.deg);
+                let (px, py) = (page.x0 + placed.x, page.y0 + placed.y);
+                out.push((
+                    piece.shape_ids.clone(),
+                    Affine::translate((px - rb.x0, py - rb.y0)) * rot,
+                ));
+            }
+            return Ok(out);
+        }
+        // The voxel grid can be too large or lose a thin feature; the bounding-box skyline is
+        // the reliable fallback.
+    }
     let packer = Packer {
         area: page,
         spacing: spacing_mm,
         nest: true,
-        angles: angles(rotation_step_deg, true),
+        angles,
     };
     let all: Vec<usize> = (0..pieces.len()).collect();
     let bins = packer.pack(&pieces, &all)?;
@@ -870,7 +905,7 @@ mod tests {
         let all: Vec<u64> = doc.shapes().map(|s| s.id).collect();
         let ids = all[..3].to_vec();
         let page = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let moves = nest_on_page(&doc, &ids, page, 2.0, 0.0).unwrap();
+        let moves = nest_on_page(&doc, &ids, page, 2.0, 0.0, 0.0).unwrap();
         assert_eq!(moves.len(), 3, "only the selection");
         for (shape_ids, map) in &moves {
             let path = &doc.get_shape(shape_ids[0]).unwrap().path;
@@ -882,8 +917,40 @@ mod tests {
         }
         // Too many for the page is an error, not an overflow.
         let tiny = Rect::new(0.0, 0.0, 50.0, 50.0);
-        assert!(nest_on_page(&doc, &ids, tiny, 2.0, 0.0).is_err());
-        assert!(nest_on_page(&doc, &ids, page, f64::NAN, 0.0).is_err());
+        assert!(nest_on_page(&doc, &ids, tiny, 2.0, 0.0, 0.0).is_err());
+        assert!(nest_on_page(&doc, &ids, page, f64::NAN, 0.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn voxel_nesting_uses_a_concave_gap_the_boxes_cannot() {
+        // Two L pieces: the bounding boxes overlap, but the Ls can share the concavity.
+        let mut l = BezPath::new();
+        l.move_to((0.0, 0.0));
+        l.line_to((60.0, 0.0));
+        l.line_to((60.0, 20.0));
+        l.line_to((20.0, 20.0));
+        l.line_to((20.0, 60.0));
+        l.line_to((0.0, 60.0));
+        l.close_path();
+        let mut doc = Document::default();
+        doc.push_shape(0, l.clone()).unwrap();
+        doc.push_shape(0, l).unwrap();
+        let ids: Vec<u64> = doc.shapes().map(|s| s.id).collect();
+        let page = Rect::new(0.0, 0.0, 80.0, 100.0);
+        assert!(
+            nest_on_page(&doc, &ids, page, 0.0, 0.0, 0.0).is_err(),
+            "bounding boxes do not fit"
+        );
+        let moves = nest_on_page(&doc, &ids, page, 0.0, 0.0, 1.0).unwrap();
+        assert_eq!(moves.len(), 2);
+        for (shape_ids, map) in &moves {
+            let path = &doc.get_shape(shape_ids[0]).unwrap().path;
+            let b = stencilcraft_geom::bounds_of_shape(&(*map * path.clone())).unwrap();
+            assert!(
+                b.x0 >= -1e-6 && b.y0 >= -1e-6 && b.x1 <= 80.0 + 1e-6 && b.y1 <= 100.0 + 1e-6,
+                "{b:?}"
+            );
+        }
     }
 
     #[test]

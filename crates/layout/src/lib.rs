@@ -18,6 +18,7 @@ mod job;
 pub mod machines;
 mod mats;
 mod print;
+mod voxel;
 
 pub use job::{
     AfterJob, CutBy, CutJob, CutOp, CutOrder, Feed, GroupSetting, JobOptions, MatJob, Origin,

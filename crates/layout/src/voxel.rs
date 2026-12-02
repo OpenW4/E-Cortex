@@ -208,6 +208,9 @@ fn prepare(
         if cells > MAX_CELLS || cells > *budget {
             continue;
         }
+        // Charge rasterisation and extraction before doing the work, so the budget bounds the
+        // pixel passes even when a later step rejects this angle.
+        *budget -= cells;
         let Some(mut pixmap) = Pixmap::new(w, h) else {
             continue;
         };
@@ -229,18 +232,17 @@ fn prepare(
         let Some(inflated_cells) = inflated_w.checked_mul(inflated_h) else {
             continue;
         };
-        if inflated_cells > MAX_CELLS {
+        if inflated_cells > MAX_CELLS || inflated_cells > *budget {
             continue;
         }
+        *budget -= inflated_cells;
+        // The dilation pass writes `span * span` cells per solid cell; charge it before inflate.
         let span = rim.saturating_add(1);
         let dilation = solid.area.saturating_mul(span.saturating_mul(span));
-        let cost = cells
-            .saturating_add(inflated_cells)
-            .saturating_add(dilation);
-        if cost > *budget {
+        if dilation > *budget {
             continue;
         }
-        *budget -= cost;
+        *budget -= dilation;
         let area = solid.area;
         let inflated = inflate(&solid, radius);
         out.push(Angle {

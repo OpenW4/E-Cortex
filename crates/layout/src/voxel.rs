@@ -83,10 +83,13 @@ pub(crate) fn pack(
     } else {
         0
     };
-    let mut budget = MAX_PREP_CELLS;
+    let part_budget = MAX_PREP_CELLS / parts.len().max(1);
     let prepared: Vec<Option<Prepared>> = parts
         .iter()
-        .map(|part| prepare(part, angles, cell, radius, &mut budget))
+        .map(|part| {
+            let mut budget = part_budget;
+            prepare(part, angles, cell, radius, &mut budget)
+        })
         .collect();
     let mut order: Vec<usize> = (0..parts.len()).collect();
     order.sort_by(|&a, &b| {
@@ -162,7 +165,8 @@ pub(crate) fn pack(
 }
 
 const MAX_CELLS: usize = 8_000_000;
-/// Total mask cells, inflated cells and dilation writes allowed across one pack attempt.
+/// Total mask cells, inflated cells and dilation writes allowed across one pack attempt, split
+/// evenly between parts so preparation does not depend on input order.
 const MAX_PREP_CELLS: usize = 64_000_000;
 
 fn prepare(

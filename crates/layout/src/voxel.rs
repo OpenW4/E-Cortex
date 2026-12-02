@@ -44,7 +44,7 @@ struct Inflated {
 
 struct Angle {
     deg: f64,
-    solid: Solid,
+    area: usize,
     inflated: Inflated,
 }
 
@@ -83,9 +83,10 @@ pub(crate) fn pack(
     } else {
         0
     };
+    let mut budget = MAX_PREP_CELLS;
     let prepared: Vec<Option<Prepared>> = parts
         .iter()
-        .map(|part| prepare(part, angles, cell, radius))
+        .map(|part| prepare(part, angles, cell, radius, &mut budget))
         .collect();
     let mut order: Vec<usize> = (0..parts.len()).collect();
     order.sort_by(|&a, &b| {
@@ -161,8 +162,19 @@ pub(crate) fn pack(
 }
 
 const MAX_CELLS: usize = 8_000_000;
+/// Total mask cells, inflated cells and dilation writes allowed across one pack attempt.
+const MAX_PREP_CELLS: usize = 64_000_000;
 
-fn prepare(part: &Part<'_>, angles: &[f64], cell: f64, radius: usize) -> Option<Prepared> {
+fn prepare(
+    part: &Part<'_>,
+    angles: &[f64],
+    cell: f64,
+    radius: usize,
+    budget: &mut usize,
+) -> Option<Prepared> {
+    if *budget == 0 {
+        return None;
+    }
     let mut out = Vec::new();
     for &deg in angles {
         let rot = Affine::rotate_about(deg.to_radians(), part.bounds.center());
@@ -188,7 +200,8 @@ fn prepare(part: &Part<'_>, angles: &[f64], cell: f64, radius: usize) -> Option<
         let Ok(h) = u32::try_from(ph as usize) else {
             continue;
         };
-        if u64::from(w) * u64::from(h) > MAX_CELLS as u64 {
+        let cells = (w as usize).saturating_mul(h as usize);
+        if cells > MAX_CELLS || cells > *budget {
             continue;
         }
         let Some(mut pixmap) = Pixmap::new(w, h) else {
@@ -206,17 +219,36 @@ fn prepare(part: &Part<'_>, angles: &[f64], cell: f64, radius: usize) -> Option<
         let Some(solid) = solid(&pixmap) else {
             continue;
         };
+        let rim = radius.saturating_mul(2);
+        let inflated_w = solid.w.saturating_add(rim);
+        let inflated_h = solid.h.saturating_add(rim);
+        let Some(inflated_cells) = inflated_w.checked_mul(inflated_h) else {
+            continue;
+        };
+        if inflated_cells > MAX_CELLS {
+            continue;
+        }
+        let span = rim.saturating_add(1);
+        let dilation = solid.area.saturating_mul(span.saturating_mul(span));
+        let cost = cells
+            .saturating_add(inflated_cells)
+            .saturating_add(dilation);
+        if cost > *budget {
+            continue;
+        }
+        *budget -= cost;
+        let area = solid.area;
         let inflated = inflate(&solid, radius);
         out.push(Angle {
             deg,
-            solid,
+            area,
             inflated,
         });
     }
     if out.is_empty() {
         return None;
     }
-    let area = out.iter().map(|a| a.solid.area).max().unwrap_or(0);
+    let area = out.iter().map(|a| a.area).max().unwrap_or(0);
     Some(Prepared { angles: out, area })
 }
 

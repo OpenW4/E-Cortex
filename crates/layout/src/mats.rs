@@ -494,6 +494,21 @@ fn angles(step: f64, nest: bool) -> Vec<f64> {
     out
 }
 
+fn voxel_angles(step: f64) -> Vec<f64> {
+    if step == 0.0 {
+        return vec![0.0];
+    }
+    let step = step.max(360.0 / MAX_ROTATIONS as f64);
+    let mut out = Vec::new();
+    let mut a = 0.0;
+    // Rasterised masks are not symmetric under a half turn.
+    while a < 360.0 - 1e-9 && out.len() < MAX_ROTATIONS {
+        out.push(a);
+        a += step;
+    }
+    out
+}
+
 /// The mat or roll area for ordinary (cut) mats, and its size name and length.
 fn cut_area(
     profile: &MachineProfile,
@@ -585,8 +600,8 @@ pub fn nest_on_page(
             "rotation_step_deg (0 for none)",
         )?;
     }
-    if voxel_mm != 0.0 {
-        check_range(voxel_mm, 0.25, 10.0, "voxel_mm (0 for bounding boxes)")?;
+    if voxel_mm != 0.0 && (!voxel_mm.is_finite() || !(0.0..=10.0).contains(&voxel_mm)) {
+        return invalid(format!("voxel_mm must be between 0 and 10, got {voxel_mm}"));
     }
     if !(page.width() > 0.0
         && page.height() > 0.0
@@ -614,7 +629,8 @@ pub fn nest_on_page(
                 bounds: p.bounds,
             })
             .collect();
-        if let Some(outcome) = voxel::pack(&parts, &angles, page, voxel_mm, spacing_mm)
+        let voxel_angles = voxel_angles(rotation_step_deg);
+        if let Some(outcome) = voxel::pack(&parts, &voxel_angles, page, voxel_mm, spacing_mm)
             && outcome.unplaced.is_empty()
             && outcome.placed.len() == pieces.len()
         {
@@ -919,6 +935,17 @@ mod tests {
         let tiny = Rect::new(0.0, 0.0, 50.0, 50.0);
         assert!(nest_on_page(&doc, &ids, tiny, 2.0, 0.0, 0.0).is_err());
         assert!(nest_on_page(&doc, &ids, page, f64::NAN, 0.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn voxel_angles_cover_a_full_turn() {
+        assert_eq!(voxel_angles(0.0), vec![0.0]);
+        assert_eq!(voxel_angles(180.0), vec![0.0, 180.0]);
+        assert_eq!(voxel_angles(90.0), vec![0.0, 90.0, 180.0, 270.0]);
+        let fine = voxel_angles(5.0);
+        assert_eq!(fine.len(), MAX_ROTATIONS);
+        assert_eq!(fine.first(), Some(&0.0));
+        assert!(fine.last().is_some_and(|last| *last < 360.0));
     }
 
     #[test]

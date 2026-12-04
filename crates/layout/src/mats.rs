@@ -483,7 +483,9 @@ fn angles(step: f64, nest: bool) -> Vec<f64> {
     if step == 0.0 {
         return vec![0.0];
     }
-    let step = step.max(180.0 / MAX_ROTATIONS as f64);
+    // Stay at or below the candidate cap, but only ever take whole requested steps.
+    let skip = (180.0 / (MAX_ROTATIONS as f64 * step)).ceil().max(1.0);
+    let step = skip * step;
     let mut out = Vec::new();
     let mut a = 0.0;
     // Box sizes repeat every half turn.
@@ -498,7 +500,9 @@ fn voxel_angles(step: f64) -> Vec<f64> {
     if step == 0.0 {
         return vec![0.0];
     }
-    let step = step.max(360.0 / MAX_ROTATIONS as f64);
+    // Stay at or below the candidate cap, but only ever take whole requested steps.
+    let skip = (360.0 / (MAX_ROTATIONS as f64 * step)).ceil().max(1.0);
+    let step = skip * step;
     let mut out = Vec::new();
     let mut a = 0.0;
     // Rasterised masks are not symmetric under a half turn.
@@ -984,6 +988,49 @@ mod tests {
         assert_eq!(fine.len(), MAX_ROTATIONS);
         assert_eq!(fine.first(), Some(&0.0));
         assert!(fine.last().is_some_and(|last| *last < 360.0));
+    }
+
+    #[test]
+    fn voxel_angles_keep_a_step_that_does_not_divide_the_cap() {
+        let rotations = voxel_angles(7.0);
+        assert!(rotations.len() <= MAX_ROTATIONS);
+        for deg in &rotations {
+            let steps = deg / 7.0;
+            assert!(
+                (steps - steps.round()).abs() < 1e-9,
+                "{deg} is not a multiple of 7"
+            );
+        }
+        for pair in rotations.windows(2) {
+            let delta = pair[1] - pair[0];
+            let steps = delta / 7.0;
+            assert!(
+                delta > 0.0 && (steps - steps.round()).abs() < 1e-9,
+                "{delta} is not a positive multiple of 7"
+            );
+        }
+    }
+
+    #[test]
+    fn box_angles_keep_a_step_that_does_not_divide_the_cap() {
+        let rotations = angles(7.0, true);
+        assert!(!rotations.is_empty() && rotations.len() <= MAX_ROTATIONS);
+        for deg in &rotations {
+            let steps = deg / 7.0;
+            assert!(
+                (steps - steps.round()).abs() < 1e-9,
+                "{deg} is not a multiple of 7"
+            );
+            assert!(*deg < 180.0);
+        }
+        for pair in rotations.windows(2) {
+            let delta = pair[1] - pair[0];
+            let steps = delta / 7.0;
+            assert!(
+                delta > 0.0 && (steps - steps.round()).abs() < 1e-9,
+                "{delta} is not a positive multiple of 7"
+            );
+        }
     }
 
     #[test]

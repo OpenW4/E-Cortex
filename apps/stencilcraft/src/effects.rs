@@ -250,6 +250,10 @@ const WEED_DIRECTIONS: &[(&str, &str)] = &[
     ("horizontal", "Horizontal"),
     ("both", "Both"),
 ];
+const NEST_ALGORITHMS: &[(&str, &str)] = &[
+    ("bounding-box", "Bounding boxes"),
+    ("voxel", "Voxel (shape-aware)"),
+];
 
 struct EffectDef {
     kind: EffectKind,
@@ -320,13 +324,8 @@ const EFFECTS: &[EffectDef] = &[
                 180.0,
                 "°",
             ),
-            num(
-                "voxel_mm",
-                "Voxel cell (0 = bounding boxes)",
-                0.0,
-                10.0,
-                "mm",
-            ),
+            choice("algorithm", "Algorithm", NEST_ALGORITHMS),
+            num("voxel_mm", "Voxel cell", 0.1, 10.0, "mm"),
         ],
     },
     EffectDef {
@@ -581,9 +580,12 @@ fn defaults(kind: EffectKind) -> Map<String, Value> {
         }
         EffectKind::LeatherPunch => Ok(json!({"diameter_mm": 3.0, "spacing_mm": 3.5})),
         EffectKind::ReleaseEffects => Ok(json!({})),
-        EffectKind::Nesting => {
-            Ok(json!({"spacing_mm": 2.0, "rotation_step_deg": 90.0, "voxel_mm": 1.0}))
-        }
+        EffectKind::Nesting => Ok(json!({
+            "spacing_mm": 2.0,
+            "rotation_step_deg": 90.0,
+            "algorithm": "voxel",
+            "voxel_mm": 1.0
+        })),
     };
     match value {
         Ok(Value::Object(map)) => map,
@@ -595,6 +597,11 @@ fn get<'a>(params: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     let mut parts = key.split('.');
     let first = parts.next()?;
     parts.try_fold(params.get(first)?, |value, part| value.get(part))
+}
+
+/// The voxel cell only applies to the voxel algorithm.
+fn field_visible(params: &Map<String, Value>, field: &Field) -> bool {
+    field.key != "voxel_mm" || get(params, "algorithm").and_then(Value::as_str) == Some("voxel")
 }
 
 fn set(params: &mut Map<String, Value>, key: &str, new: Value) {
@@ -649,6 +656,8 @@ pub struct EffectPreview {
     command: Value,
     doc: stencilcraft_doc::Document,
     pub result: Result<Vec<BezPath>, String>,
+    /// A note about the preview, such as a packer falling back to bounding boxes.
+    pub note: Option<String>,
 }
 
 impl StencilApp {
@@ -742,6 +751,7 @@ impl StencilApp {
                     command: Value::Null,
                     doc: self.engine.doc.clone(),
                     result: Err(e),
+                    note: None,
                 });
                 return;
             }
@@ -754,9 +764,19 @@ impl StencilApp {
             return;
         }
         let doc = self.engine.doc.clone();
+        let mut note = None;
         let result = Self::effect_engine_command(&command).and_then(|cmd| {
             let mut scratch = Engine::new(doc.clone());
-            scratch.run(cmd).map_err(|e| e.to_string())?;
+            let effect = scratch.run(cmd).map_err(|e| e.to_string())?;
+            if let stencilcraft_engine::Effect::ShapesNested { algorithm, .. } = effect
+                && params.get("algorithm").and_then(Value::as_str) == Some("voxel")
+                && algorithm != stencilcraft_engine::NestAlgorithm::Voxel
+            {
+                note = Some(
+                    "Voxel could not place every piece; the preview uses bounding boxes."
+                        .to_string(),
+                );
+            }
             // Shapes that are new or changed are what the effect makes.
             Ok(scratch
                 .doc
@@ -769,6 +789,7 @@ impl StencilApp {
             command,
             doc,
             result,
+            note,
         });
     }
 
@@ -785,6 +806,17 @@ impl StencilApp {
                     Ok(stencilcraft_engine::Effect::ShapesAdded { ids }) => {
                         self.set_selection(ids);
                         self.status = format!("{title} applied");
+                    }
+                    Ok(stencilcraft_engine::Effect::ShapesNested { ids, algorithm }) => {
+                        self.set_selection(ids);
+                        self.status = if algorithm != stencilcraft_engine::NestAlgorithm::Voxel
+                            && params.get("algorithm").and_then(Value::as_str) == Some("voxel")
+                        {
+                            "Nesting applied with bounding boxes; voxel could not place every piece"
+                                .to_string()
+                        } else {
+                            format!("{title} applied")
+                        };
                     }
                     Ok(_) => self.status = format!("{title} applied"),
                     Err(e) => {
@@ -838,6 +870,7 @@ impl StencilApp {
             .effect_preview
             .as_ref()
             .and_then(|p| p.result.as_ref().err().cloned());
+        let note = self.effect_preview.as_ref().and_then(|p| p.note.as_deref());
         let params = self.effects.params(kind);
         let mut changed: Vec<(&'static str, Value)> = Vec::new();
         let kind_entries: Vec<Entry<EffectKind>> = EFFECTS
@@ -852,6 +885,9 @@ impl StencilApp {
                     .show(ui);
                 if let Some(d) = def(before) {
                     for field in d.fields {
+                        if !field_visible(params, field) {
+                            continue;
+                        }
                         let current = get(params, field.key).cloned().unwrap_or(Value::Null);
                         match field.kind {
                             Kind::Num { min, max, .. } | Kind::Int { min, max } => {
@@ -915,6 +951,8 @@ impl StencilApp {
                 }
                 if let Some(error) = &error {
                     hint(ui, error);
+                } else if let Some(note) = note {
+                    hint(ui, note);
                 } else {
                     hint(ui, "The blue lines preview the effect; Apply adds it.");
                 }
@@ -1001,6 +1039,25 @@ mod tests {
                 d.title
             );
         }
+    }
+
+    #[test]
+    fn nesting_shows_the_voxel_cell_only_for_voxel() {
+        let fields = def(EffectKind::Nesting).expect("nesting").fields;
+        let voxel = fields
+            .iter()
+            .find(|f| f.key == "voxel_mm")
+            .expect("voxel field");
+        let mut params = defaults(EffectKind::Nesting);
+        assert!(field_visible(&params, voxel));
+        set(&mut params, "algorithm", json!("bounding-box"));
+        assert!(!field_visible(&params, voxel));
+        assert!(
+            fields
+                .iter()
+                .filter(|f| f.key != "voxel_mm")
+                .all(|f| field_visible(&params, f))
+        );
     }
 
     #[test]

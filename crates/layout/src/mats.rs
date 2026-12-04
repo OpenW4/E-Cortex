@@ -581,6 +581,23 @@ fn auto_mirror(key: &MatKey) -> bool {
 /// Nesting on the design page (Silhouette's Nesting panel): the visible pieces made of the
 /// shapes `ids` (an attach group moves as one) packed into `page` with `spacing_mm` between
 /// them, turned in `rotation_step_deg` steps (0 keeps them upright). Returns each piece's
+/// Which packer `nest_on_page` runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NestAlgorithm {
+    /// Rectangular bounding boxes on the skyline; no shape awareness.
+    #[default]
+    BoundingBox,
+    /// Rasterised masks on a voxel grid, so concave pieces can share a gap.
+    Voxel,
+}
+
+/// Where each piece went, and the packer that actually placed them (voxel can fall back).
+pub struct NestOutcome {
+    pub moves: Vec<(Vec<u64>, Affine)>,
+    pub algorithm: NestAlgorithm,
+}
+
 /// shapes and the document → document map that moves it; an error when they do not fit on
 /// one page. The page is y down, like the document, so no flip.
 pub fn nest_on_page(
@@ -589,8 +606,9 @@ pub fn nest_on_page(
     page: Rect,
     spacing_mm: f64,
     rotation_step_deg: f64,
+    algorithm: NestAlgorithm,
     voxel_mm: f64,
-) -> Result<Vec<(Vec<u64>, Affine)>> {
+) -> Result<NestOutcome> {
     check_range(spacing_mm, 0.0, 100.0, "spacing_mm")?;
     if rotation_step_deg != 0.0 {
         check_range(
@@ -600,8 +618,8 @@ pub fn nest_on_page(
             "rotation_step_deg (0 for none)",
         )?;
     }
-    if voxel_mm != 0.0 && (!voxel_mm.is_finite() || !(0.0..=10.0).contains(&voxel_mm)) {
-        return invalid(format!("voxel_mm must be between 0 and 10, got {voxel_mm}"));
+    if algorithm == NestAlgorithm::Voxel {
+        check_range(voxel_mm, 0.1, 10.0, "voxel_mm")?;
     }
     if !(page.width() > 0.0
         && page.height() > 0.0
@@ -621,7 +639,7 @@ pub fn nest_on_page(
         return invalid(format!("more than {MAX_PIECES} pieces to nest"));
     }
     let angles = angles(rotation_step_deg, true);
-    if voxel_mm > 0.0 {
+    if algorithm == NestAlgorithm::Voxel {
         let parts: Vec<Part<'_>> = pieces
             .iter()
             .map(|p| Part {
@@ -630,23 +648,26 @@ pub fn nest_on_page(
             })
             .collect();
         let voxel_angles = voxel_angles(rotation_step_deg);
-        if let Some(outcome) = voxel::pack(&parts, &voxel_angles, page, voxel_mm, spacing_mm)
-            && outcome.unplaced.is_empty()
-            && outcome.placed.len() == pieces.len()
+        if let Some(packed) = voxel::pack(&parts, &voxel_angles, page, voxel_mm, spacing_mm)
+            && packed.unplaced.is_empty()
+            && packed.placed.len() == pieces.len()
         {
-            let mut out = Vec::with_capacity(outcome.placed.len());
-            for placed in outcome.placed {
+            let mut moves = Vec::with_capacity(packed.placed.len());
+            for placed in packed.placed {
                 let Some(piece) = pieces.get(placed.index) else {
                     continue;
                 };
                 let (rot, rb) = piece.rotated(placed.deg);
                 let (px, py) = (page.x0 + placed.x, page.y0 + placed.y);
-                out.push((
+                moves.push((
                     piece.shape_ids.clone(),
                     Affine::translate((px - rb.x0, py - rb.y0)) * rot,
                 ));
             }
-            return Ok(out);
+            return Ok(NestOutcome {
+                moves,
+                algorithm: NestAlgorithm::Voxel,
+            });
         }
         // The voxel grid can be too large or lose a thin feature; the bounding-box skyline is
         // the reliable fallback.
@@ -662,19 +683,22 @@ pub fn nest_on_page(
     let [bin] = bins.as_slice() else {
         return invalid("the shapes do not all fit on the page; make the page larger".to_string());
     };
-    let mut out = Vec::with_capacity(bin.placed.len());
+    let mut moves = Vec::with_capacity(bin.placed.len());
     for placed in &bin.placed {
         let Some(piece) = pieces.get(placed.piece) else {
             continue;
         };
         let (rot, rb) = piece.rotated(placed.deg);
         let (px, py) = (page.x0 + placed.x, page.y0 + placed.y);
-        out.push((
+        moves.push((
             piece.shape_ids.clone(),
             Affine::translate((px - rb.x0, py - rb.y0)) * rot,
         ));
     }
-    Ok(out)
+    Ok(NestOutcome {
+        moves,
+        algorithm: NestAlgorithm::BoundingBox,
+    })
 }
 
 /// Lays the document's pieces onto mats.
@@ -921,7 +945,10 @@ mod tests {
         let all: Vec<u64> = doc.shapes().map(|s| s.id).collect();
         let ids = all[..3].to_vec();
         let page = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let moves = nest_on_page(&doc, &ids, page, 2.0, 0.0, 0.0).unwrap();
+        let outcome =
+            nest_on_page(&doc, &ids, page, 2.0, 0.0, NestAlgorithm::BoundingBox, 0.0).unwrap();
+        assert_eq!(outcome.algorithm, NestAlgorithm::BoundingBox);
+        let moves = outcome.moves;
         assert_eq!(moves.len(), 3, "only the selection");
         for (shape_ids, map) in &moves {
             let path = &doc.get_shape(shape_ids[0]).unwrap().path;
@@ -933,8 +960,19 @@ mod tests {
         }
         // Too many for the page is an error, not an overflow.
         let tiny = Rect::new(0.0, 0.0, 50.0, 50.0);
-        assert!(nest_on_page(&doc, &ids, tiny, 2.0, 0.0, 0.0).is_err());
-        assert!(nest_on_page(&doc, &ids, page, f64::NAN, 0.0, 0.0).is_err());
+        assert!(nest_on_page(&doc, &ids, tiny, 2.0, 0.0, NestAlgorithm::BoundingBox, 0.0).is_err());
+        assert!(
+            nest_on_page(
+                &doc,
+                &ids,
+                page,
+                f64::NAN,
+                0.0,
+                NestAlgorithm::BoundingBox,
+                0.0
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -965,10 +1003,16 @@ mod tests {
         let ids: Vec<u64> = doc.shapes().map(|s| s.id).collect();
         let page = Rect::new(0.0, 0.0, 80.0, 100.0);
         assert!(
-            nest_on_page(&doc, &ids, page, 0.0, 0.0, 0.0).is_err(),
+            nest_on_page(&doc, &ids, page, 0.0, 0.0, NestAlgorithm::BoundingBox, 0.0).is_err(),
             "bounding boxes do not fit"
         );
-        let moves = nest_on_page(&doc, &ids, page, 0.0, 0.0, 1.0).unwrap();
+        assert!(
+            nest_on_page(&doc, &ids, page, 0.0, 0.0, NestAlgorithm::Voxel, 0.0).is_err(),
+            "0 mm is not a voxel cell"
+        );
+        let outcome = nest_on_page(&doc, &ids, page, 0.0, 0.0, NestAlgorithm::Voxel, 1.0).unwrap();
+        assert_eq!(outcome.algorithm, NestAlgorithm::Voxel);
+        let moves = outcome.moves;
         assert_eq!(moves.len(), 2);
         for (shape_ids, map) in &moves {
             let path = &doc.get_shape(shape_ids[0]).unwrap().path;
@@ -978,6 +1022,27 @@ mod tests {
                 "{b:?}"
             );
         }
+    }
+
+    #[test]
+    fn nest_reports_the_packer_that_actually_placed_the_pieces() {
+        // A 10 mm cell on an 8 mm page leaves no columns, so voxel packing declines and
+        // the bounding boxes place both squares.
+        let mut doc = Document::default();
+        for x in [0.0, 4.0] {
+            let mut square = BezPath::new();
+            square.move_to((x, 0.0));
+            square.line_to((x + 4.0, 0.0));
+            square.line_to((x + 4.0, 4.0));
+            square.line_to((x, 4.0));
+            square.close_path();
+            doc.push_shape(0, square).unwrap();
+        }
+        let ids: Vec<u64> = doc.shapes().map(|s| s.id).collect();
+        let page = Rect::new(0.0, 0.0, 8.0, 8.0);
+        let outcome = nest_on_page(&doc, &ids, page, 0.0, 0.0, NestAlgorithm::Voxel, 10.0).unwrap();
+        assert_eq!(outcome.algorithm, NestAlgorithm::BoundingBox);
+        assert_eq!(outcome.moves.len(), 2);
     }
 
     #[test]

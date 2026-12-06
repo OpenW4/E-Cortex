@@ -1445,6 +1445,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-nest"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=4afb46cd607137c5d2959cc8031ae312a9b84343#4afb46cd607137c5d2959cc8031ae312a9b84343"
+dependencies = [
+ "kurbo",
+ "tiny-skia 0.12.0",
+]
+
+[[package]]
 name = "craft-nightly"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=351401b89f3a58c33535abc50f73f15c8c8181d6#351401b89f3a58c33535abc50f73f15c8c8181d6"
@@ -6323,6 +6332,7 @@ name = "stencilcraft-layout"
 version = "0.1.0"
 dependencies = [
  "craft-file-import",
+ "craft-nest",
  "craft-raster-codecs",
  "kurbo",
  "serde",

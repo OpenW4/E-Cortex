@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use craft_nest::Skyline;
+use craft_nest::voxel::{self, Part};
 use kurbo::{Affine, BezPath, Rect};
 use serde::{Deserialize, Serialize};
 use stencilcraft_doc::{Document, GroupKind, OperationKind};
 
 use crate::machines::{MachineProfile, MarkStyle, machine};
-use crate::voxel::{self, Part};
 use crate::{Result, check_range, invalid};
 
 const IN: f64 = 25.4;
@@ -272,10 +273,10 @@ struct Placed {
     deg: f64,
 }
 
-#[derive(Default)]
 struct Bin {
-    /// Skyline segments `(x, width, height)` measured from the area's origin.
-    skyline: Vec<(f64, f64, f64)>,
+    /// The nested pieces' outline, from the area's origin. Each piece takes `spacing` more
+    /// room across and down, and the strip is `spacing` wider and deeper to match.
+    skyline: Skyline,
     /// Column cursor for the plain layout: `(x, y, column width)`.
     column: (f64, f64, f64),
     placed: Vec<Placed>,
@@ -284,8 +285,12 @@ struct Bin {
 impl Packer {
     fn new_bin(&self) -> Bin {
         Bin {
-            skyline: vec![(0.0, self.area.width() + self.spacing, 0.0)],
-            ..Bin::default()
+            skyline: Skyline::new(
+                self.area.width() + self.spacing,
+                self.area.height() + self.spacing,
+            ),
+            column: (0.0, 0.0, 0.0),
+            placed: Vec::new(),
         }
     }
 
@@ -304,21 +309,21 @@ impl Packer {
     fn place(&self, bin: &mut Bin, index: usize, piece: &Piece) -> bool {
         let options = self.orientations(piece);
         if self.nest {
-            let mut best: Option<(f64, f64, f64, f64, f64)> = None; // top, x, y, deg, w
+            let mut best: Option<(f64, f64, f64, f64, f64, f64)> = None; // top, x, y, deg, w, h
             for &(deg, w, h) in &options {
-                if let Some((x, y)) = skyline_fit(&bin.skyline, w, h, self.area, self.spacing) {
+                if let Some((x, y)) = bin.skyline.find(w + self.spacing, h + self.spacing) {
                     let better = best.is_none_or(|(top, bx, ..)| {
                         y + h < top - 1e-9 || ((y + h - top).abs() <= 1e-9 && x < bx)
                     });
                     if better {
-                        best = Some((y + h, x, y, deg, w));
+                        best = Some((y + h, x, y, deg, w, h));
                     }
                 }
             }
-            let Some((top, x, y, deg, w)) = best else {
+            let Some((_, x, y, deg, w, h)) = best else {
                 return false;
             };
-            skyline_add(&mut bin.skyline, x, w + self.spacing, top + self.spacing);
+            bin.skyline.place(x, y, w + self.spacing, h + self.spacing);
             bin.placed.push(Placed {
                 piece: index,
                 x,
@@ -392,62 +397,6 @@ impl Packer {
             bins.push(bin);
         }
         Ok(bins)
-    }
-}
-
-/// Lowest-then-leftmost spot on the skyline for a `w × h` piece.
-fn skyline_fit(
-    skyline: &[(f64, f64, f64)],
-    w: f64,
-    h: f64,
-    area: Rect,
-    spacing: f64,
-) -> Option<(f64, f64)> {
-    let mut best: Option<(f64, f64)> = None;
-    for &(x, _, _) in skyline {
-        if x + w > area.width() + 1e-9 {
-            continue;
-        }
-        let span_end = x + w + spacing;
-        let y = skyline
-            .iter()
-            .filter(|(sx, sw, _)| *sx < span_end - 1e-9 && sx + sw > x + 1e-9)
-            .map(|(_, _, sy)| *sy)
-            .fold(0.0, f64::max);
-        if y + h > area.height() + 1e-9 {
-            continue;
-        }
-        if best.is_none_or(|(bx, by)| y < by - 1e-9 || ((y - by).abs() <= 1e-9 && x < bx)) {
-            best = Some((x, y));
-        }
-    }
-    best
-}
-
-fn skyline_add(skyline: &mut Vec<(f64, f64, f64)>, x: f64, w: f64, top: f64) {
-    let end = x + w;
-    let mut next: Vec<(f64, f64, f64)> = Vec::with_capacity(skyline.len() + 2);
-    for &(sx, sw, sy) in skyline.iter() {
-        let se = sx + sw;
-        if se <= x || sx >= end {
-            next.push((sx, sw, sy));
-            continue;
-        }
-        if sx < x {
-            next.push((sx, x - sx, sy));
-        }
-        if se > end {
-            next.push((end, se - end, sy));
-        }
-    }
-    next.push((x, w, top));
-    next.sort_by(|a, b| a.0.total_cmp(&b.0));
-    skyline.clear();
-    for seg in next {
-        match skyline.last_mut() {
-            Some(last) if (last.2 - seg.2).abs() < 1e-9 => last.1 += seg.1,
-            _ => skyline.push(seg),
-        }
     }
 }
 

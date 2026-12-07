@@ -603,13 +603,12 @@ pub fn nest_on_page(
         let parts: Vec<Part<'_>> = order
             .iter()
             .filter_map(|&i| pieces.get(i))
-            .map(|p| Part {
-                paths: &p.paths,
-                bounds: p.bounds,
-            })
+            .map(|p| Part::new(&p.paths, p.bounds))
             .collect();
-        let voxel_angles = voxel_angles(rotation_step_deg);
-        if let Some(packed) = voxel::pack(&parts, &voxel_angles, page, voxel_mm, spacing_mm)
+        let voxel_options = voxel::Options::new(voxel_mm)
+            .with_angles(voxel_angles(rotation_step_deg))
+            .with_spacing(spacing_mm);
+        if let Some(packed) = voxel::pack(&parts, page, &voxel_options)
             && packed.unplaced.is_empty()
             && packed.placed.len() == pieces.len()
         {

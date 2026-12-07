@@ -37,7 +37,7 @@ craft-dxf = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f
 craft-eps = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f3a58c33535abc50f73f15c8c8181d6", features = ["paths"] }
 craft-gcode = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f3a58c33535abc50f73f15c8c8181d6" }
 craft-plotter = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f3a58c33535abc50f73f15c8c8181d6", features = ["serde"] }
-craft-nest = { git = "https://github.com/storytold/craft-libs", rev = "4afb46cd607137c5d2959cc8031ae312a9b84343" }
+craft-nest = { git = "https://github.com/storytold/craft-libs", rev = "91e416000a06d4bab34a2ad94e2de47a59b0a904" }
 craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f3a58c33535abc50f73f15c8c8181d6", features = ["write", "paths"] }
 craft-silhouette-studio = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f3a58c33535abc50f73f15c8c8181d6" }
 craft-file-formats = { git = "https://github.com/storytold/craft-libs", rev = "351401b89f3a58c33535abc50f73f15c8c8181d6" }

@@ -1447,7 +1447,7 @@ dependencies = [
 [[package]]
 name = "craft-nest"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=4afb46cd607137c5d2959cc8031ae312a9b84343#4afb46cd607137c5d2959cc8031ae312a9b84343"
+source = "git+https://github.com/storytold/craft-libs?rev=91e416000a06d4bab34a2ad94e2de47a59b0a904#91e416000a06d4bab34a2ad94e2de47a59b0a904"
 dependencies = [
  "kurbo",
  "tiny-skia 0.12.0",

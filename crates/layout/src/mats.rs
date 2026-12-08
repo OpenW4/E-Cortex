@@ -593,8 +593,16 @@ pub fn nest_on_page(
     }
     let angles = angles(rotation_step_deg, true);
     if algorithm == NestAlgorithm::Voxel {
-        let parts: Vec<Part<'_>> = pieces
+        // craft-nest packs in the order it is given: big pieces first leave the gaps for the
+        // small ones, the same policy the box packer applies below.
+        let mut order: Vec<usize> = (0..pieces.len()).collect();
+        order.sort_by(|&a, &b| {
+            let area = |i: usize| pieces.get(i).map_or(0.0, |p| p.bounds.area());
+            area(b).total_cmp(&area(a))
+        });
+        let parts: Vec<Part<'_>> = order
             .iter()
+            .filter_map(|&i| pieces.get(i))
             .map(|p| Part {
                 paths: &p.paths,
                 bounds: p.bounds,
@@ -607,7 +615,7 @@ pub fn nest_on_page(
         {
             let mut moves = Vec::with_capacity(packed.placed.len());
             for placed in packed.placed {
-                let Some(piece) = pieces.get(placed.index) else {
+                let Some(piece) = order.get(placed.index).and_then(|&i| pieces.get(i)) else {
                     continue;
                 };
                 let (rot, rb) = piece.rotated(placed.deg);
@@ -1018,6 +1026,40 @@ mod tests {
                 "{b:?}"
             );
         }
+    }
+
+    #[test]
+    fn voxel_nesting_places_the_big_piece_first_whatever_the_document_order() {
+        // The small square is first in the document; craft-nest packs in the order it is given,
+        // so the layer sorts: the big one must take the page's corner.
+        let square = |side: f64| {
+            let mut p = BezPath::new();
+            p.move_to((0.0, 0.0));
+            p.line_to((side, 0.0));
+            p.line_to((side, side));
+            p.line_to((0.0, side));
+            p.close_path();
+            p
+        };
+        let mut doc = Document::default();
+        doc.push_shape(0, square(20.0)).unwrap();
+        doc.push_shape(0, square(50.0)).unwrap();
+        let ids: Vec<u64> = doc.shapes().map(|s| s.id).collect();
+        let page = Rect::new(0.0, 0.0, 80.0, 60.0);
+        let outcome = nest_on_page(&doc, &ids, page, 0.0, 0.0, NestAlgorithm::Voxel, 1.0).unwrap();
+        assert_eq!(outcome.algorithm, NestAlgorithm::Voxel);
+        let (shape_ids, map) = outcome
+            .moves
+            .iter()
+            .find(|(ids, _)| ids[0] == ids_big(&doc))
+            .expect("the big square is moved");
+        let path = &doc.get_shape(shape_ids[0]).unwrap().path;
+        let b = stencilcraft_geom::bounds_of_shape(&(*map * path.clone())).unwrap();
+        assert!(b.x0.abs() < 1e-6 && b.y0.abs() < 1e-6, "{b:?}");
+    }
+
+    fn ids_big(doc: &Document) -> u64 {
+        doc.shapes().map(|s| s.id).last().unwrap()
     }
 
     #[test]

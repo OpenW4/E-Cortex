@@ -378,7 +378,7 @@ the terminal's. Bluetooth Classic is not available on macOS.
 On one Cameo 5 (firmware V1.05, macOS 27.2), discovery, connecting, and the
 firmware, ready-status and tool queries were verified over BLE, and a Test Cut
 sent from Make ran to completion. The cut came out at the wrong scale and
-origin (issue #211), which is the job encoding and not the connection. Print &
+origin; the cause is not yet known (issue #211). Print &
 Cut registration and other models have not been verified. A write failure may occur after
 partial delivery; check the cutter before retrying. Windows has no Bluetooth
 transport yet (issue #210).

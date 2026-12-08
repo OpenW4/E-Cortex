@@ -1029,36 +1029,56 @@ mod tests {
 
     #[test]
     fn voxel_nesting_places_the_big_piece_first_whatever_the_document_order() {
-        // The small square is first in the document; craft-nest packs in the order it is given,
-        // so the layer sorts: the big one must take the page's corner.
-        let square = |side: f64| {
+        // Same raster area, different bounding boxes: the rectangle and the L cover 2000 mm²
+        // each, but the L's box is 60 × 60. An area sort cannot tell them apart, so only this
+        // layer's sort by bounds puts the L first. The rectangle is first in the document.
+        let rect = |w: f64, h: f64| {
             let mut p = BezPath::new();
             p.move_to((0.0, 0.0));
-            p.line_to((side, 0.0));
-            p.line_to((side, side));
-            p.line_to((0.0, side));
+            p.line_to((w, 0.0));
+            p.line_to((w, h));
+            p.line_to((0.0, h));
             p.close_path();
             p
         };
         let mut doc = Document::default();
-        doc.push_shape(0, square(20.0)).unwrap();
-        doc.push_shape(0, square(50.0)).unwrap();
+        doc.push_shape(0, rect(40.0, 50.0)).unwrap();
+        let mut l = BezPath::new();
+        l.move_to((0.0, 0.0));
+        l.line_to((60.0, 0.0));
+        l.line_to((60.0, 20.0));
+        l.line_to((20.0, 20.0));
+        l.line_to((20.0, 60.0));
+        l.line_to((0.0, 60.0));
+        l.close_path();
+        doc.push_shape(0, l).unwrap();
         let ids: Vec<u64> = doc.shapes().map(|s| s.id).collect();
-        let page = Rect::new(0.0, 0.0, 80.0, 60.0);
+        let [rect_id, l_id] = ids[..] else {
+            panic!("two shapes");
+        };
+        let page = Rect::new(0.0, 0.0, 100.0, 60.0);
         let outcome = nest_on_page(&doc, &ids, page, 0.0, 0.0, NestAlgorithm::Voxel, 1.0).unwrap();
         assert_eq!(outcome.algorithm, NestAlgorithm::Voxel);
-        let (shape_ids, map) = outcome
+        // Both pieces move, each transform under its own shape id.
+        assert_eq!(outcome.moves.len(), 2);
+        let (_, l_map) = outcome
             .moves
             .iter()
-            .find(|(ids, _)| ids[0] == ids_big(&doc))
-            .expect("the big square is moved");
-        let path = &doc.get_shape(shape_ids[0]).unwrap().path;
-        let b = stencilcraft_geom::bounds_of_shape(&(*map * path.clone())).unwrap();
-        assert!(b.x0.abs() < 1e-6 && b.y0.abs() < 1e-6, "{b:?}");
-    }
-
-    fn ids_big(doc: &Document) -> u64 {
-        doc.shapes().map(|s| s.id).last().unwrap()
+            .find(|(ids, _)| ids == &[l_id])
+            .expect("the L is moved");
+        let (_, rect_map) = outcome
+            .moves
+            .iter()
+            .find(|(ids, _)| ids == &[rect_id])
+            .expect("the rectangle is moved");
+        let corner = |id: u64, map: &Affine| {
+            let path = &doc.get_shape(id).unwrap().path;
+            stencilcraft_geom::bounds_of_shape(&(*map * path.clone())).unwrap()
+        };
+        let l = corner(l_id, l_map);
+        let r = corner(rect_id, rect_map);
+        assert!(l.x0.abs() < 1e-6 && l.y0.abs() < 1e-6, "{l:?}");
+        assert!(r.x0 > 1.0 || r.y0 > 1.0, "{r:?}");
     }
 
     #[test]

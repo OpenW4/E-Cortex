@@ -107,11 +107,19 @@ never sends a byte.
 | `file:PATH`, `stdout` | `FileTransport` | — | spool; not interactive |
 | — | `MockTransport`, `RecordingTransport` | — | scripted replies / dry-run capture for tests |
 
-**Bluetooth (future).** No permissive cross-platform Rust crate makes RFCOMM
-straightforward today; BLE GATT (`btleplug`, MIT/Apache) would also need the
-GATT service layout, which is not publicly documented for these cutters. The
-slot is a `BluetoothTransport` implementing the same trait; until then, pair in
-the OS and use the serial transport on the RFCOMM port.
+**Bluetooth.** The Bluetooth transports are behind the `bluetooth` feature and
+are opened by constructor, not by `TransportSpec`. Windows has none (issue #210).
+
+| Type | Platform | Notes |
+|---|---|---|
+| `BleTransport` (`ble.rs`) | Linux | BlueZ through `bluer`. Lists and opens cutters paired in the system settings, by Bluetooth address. |
+| `BleTransport` (`ble_central.rs`) | macOS | CoreBluetooth through `btleplug`. Finds cutters by scanning for advertisements; a cutter is named by the UUID macOS gives it. |
+| `BluetoothTransport` (`bluetooth.rs`) | Linux | Bluetooth Classic RFCOMM to a paired device, by address and channel. |
+
+Both `BleTransport` backends carry the Silhouette cutter GATT service;
+`ble_gatt.rs` holds its layout and the public source it comes from. An OS-paired
+RFCOMM port also works through the serial transport. What has been verified on
+hardware is in [machine.md](machine.md).
 
 ### `DeviceRegistry` (`registry.rs`)
 

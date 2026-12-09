@@ -9,7 +9,9 @@ use eframe::egui;
 use stencilcraft_engine::Command;
 
 pub const DESIGN_ONLY: &str = "design-only";
-use stencilcraft_machine::{Capabilities, DeviceRegistry};
+use stencilcraft_machine::{
+    Capabilities, DeviceRegistry, MakeConnection, MakeExport, StockSurface,
+};
 
 pub fn caps(id: &str) -> Option<&'static Capabilities> {
     DeviceRegistry::builtin().by_id(id)
@@ -26,44 +28,58 @@ pub fn entries() -> Vec<Entry<&'static str>> {
         .collect()
 }
 
-/// A catalog encoder alone does not provide a desktop transport.
-pub fn connection_supported(machine: &Capabilities, mode: u8) -> bool {
+pub fn preparation_mats(id: &str) -> &'static [stencilcraft_layout::machines::MatSize] {
+    caps(id).map_or(&[], mats_for_profile)
+}
+
+fn mats_for_profile(profile: &Capabilities) -> &'static [stencilcraft_layout::machines::MatSize] {
+    profile
+        .preparation_mat_group
+        .as_deref()
+        .map_or(&[], stencilcraft_layout::machines::mat_group)
+}
+
+/// Filter the model's direct transports to those compiled into this desktop build.
+pub fn connection_supported(machine: &Capabilities, mode: MakeConnection) -> bool {
     machine.encodable()
+        && machine.make_connections.contains(&mode)
         && match mode {
-            0 => {
+            MakeConnection::Usb => {
                 cfg!(all(feature = "usb", not(target_arch = "wasm32")))
                     && machine.usb_ids().is_some()
             }
-            1 => {
+            MakeConnection::BluetoothLe => {
                 cfg!(all(
                     feature = "bluetooth",
                     any(target_os = "macos", target_os = "linux")
-                )) && machine.bluetooth == Some(true)
-                    && machine.firmware.is_some()
-            }
-            2 => {
-                cfg!(all(feature = "bluetooth", target_os = "linux"))
+                )) && machine.firmware.is_some()
                     && machine.bluetooth == Some(true)
-                    && machine.firmware.is_some()
             }
-            _ => false,
+            MakeConnection::BluetoothClassic => {
+                cfg!(all(feature = "bluetooth", target_os = "linux"))
+                    && machine.firmware.is_some()
+                    && machine.bluetooth == Some(true)
+            }
         }
 }
 
 pub fn direct(machine: &Capabilities) -> bool {
-    (0..=2).any(|mode| connection_supported(machine, mode))
+    machine
+        .make_connections
+        .iter()
+        .any(|mode| connection_supported(machine, *mode))
 }
 
 pub fn stock_label(id: &str) -> &'static str {
     match caps(id) {
-        Some(c) if c.protocol == stencilcraft_machine::ProtocolId::Gcode => "Work area (mm)",
+        Some(c) if c.stock_surface == StockSurface::WorkArea => "Work area (mm)",
         Some(c) if c.roll_feed => "Sheet or roll size (mm)",
         _ => "Sheet size (mm)",
     }
 }
 
 pub fn has_mats(id: &str) -> bool {
-    caps(id).is_some_and(|c| c.protocol.is_silhouette() && !c.mats.is_empty())
+    caps(id).is_some_and(|c| c.stock_surface == StockSurface::RollerCarrier && !c.mats.is_empty())
 }
 
 pub fn compatible_mat(id: &str, mat: stencilcraft_machine::Mat) -> stencilcraft_machine::Mat {
@@ -85,12 +101,18 @@ pub fn mat_entries(id: &str) -> Vec<Entry<stencilcraft_machine::Mat>> {
 
 /// Current preparation choice. A matless choice is available only when the exact machine supports it.
 pub fn prep_choice(model: &str, wanted: &str) -> Option<&'static str> {
-    let mats = stencilcraft_layout::machines::preparation_mats(model);
+    let mats = preparation_mats(model);
     let first = mats.first()?;
     if wanted == "matless" && caps(model).is_some_and(|c| c.roll_feed) {
         return Some("matless");
     }
-    Some(mats.iter().find(|m| m.name == wanted).unwrap_or(first).name)
+    Some(
+        mats.iter()
+            .find(|m| m.name == wanted)
+            .unwrap_or(first)
+            .name
+            .as_str(),
+    )
 }
 
 /// A preparation mat belongs to the file workflow. Only an explicit button press changes the page.
@@ -101,17 +123,24 @@ pub fn prep_controls(
     board: (f64, f64),
 ) -> Option<(f64, f64)> {
     let mut choice = prep_choice(model, saved)?;
-    let mats = stencilcraft_layout::machines::preparation_mats(model);
+    let mats = preparation_mats(model);
     let mut choices: Vec<_> = mats
         .iter()
         .map(|m| {
             Entry::new(
-                m.name,
+                m.name.as_str(),
                 format!(
-                    "{} in ({:.2} × {:.2} mm)",
-                    m.name.replace('x', " × "),
-                    m.nominal_width_mm,
-                    m.nominal_length_mm
+                    "{} ({})",
+                    crate::new_doc::size_line(
+                        m.nominal_width_mm,
+                        m.nominal_length_mm,
+                        crate::new_doc::Units::Inches
+                    ),
+                    crate::new_doc::size_line(
+                        m.nominal_width_mm,
+                        m.nominal_length_mm,
+                        crate::new_doc::Units::Millimetres
+                    )
                 ),
             )
         })
@@ -166,9 +195,13 @@ pub fn command_supported(command: &stencilcraft_engine::HardwareCommand) -> bool
     else {
         return true;
     };
-    let mode = bluetooth
-        .as_ref()
-        .map_or(0, |bt| if bt.ble { 1 } else { 2 });
+    let mode = bluetooth.as_ref().map_or(MakeConnection::Usb, |bt| {
+        if bt.ble {
+            MakeConnection::BluetoothLe
+        } else {
+            MakeConnection::BluetoothClassic
+        }
+    });
     caps(model).is_some_and(|c| connection_supported(c, mode))
 }
 
@@ -240,7 +273,7 @@ impl StencilApp {
     }
 
     pub(crate) fn offline_make_ui(&mut self, ui: &mut egui::Ui, profile: Option<&Capabilities>) {
-        let gcode = profile.is_some_and(|c| c.protocol == stencilcraft_machine::ProtocolId::Gcode);
+        let gcode = profile.is_some_and(|c| c.make_export == MakeExport::Gcode);
         let message = if self.send.model == DESIGN_ONLY {
             "Design only. Choose a machine for its preparation settings."
         } else if gcode {
@@ -310,6 +343,47 @@ mod tests {
     use stencilcraft_machine::Mat;
 
     #[test]
+    fn a_new_model_can_reuse_mats_without_inheriting_a_direct_transport() {
+        let catalog = DeviceRegistry::from_toml(
+            r#"
+            [[machine]]
+            id = "custom-device"
+            name = "Custom machine"
+            protocol = "gpgl"
+            usb = "1234:5678"
+            preparation_mat_group = "joy-xtra"
+            make_export = "gcode"
+            stock_surface = "work-area"
+        "#,
+        )
+        .expect("valid machine profile");
+        let profile = catalog.by_id("custom-device").unwrap();
+        assert_eq!(
+            mats_for_profile(profile),
+            preparation_mats("cricut-joy-xtra")
+        );
+        assert!(!mats_for_profile(profile).is_empty());
+        assert!(profile.encodable());
+        assert!(!direct(profile));
+        assert_eq!(profile.make_export, MakeExport::Gcode);
+        assert_eq!(profile.stock_surface, StockSurface::WorkArea);
+    }
+
+    #[test]
+    fn every_declared_preparation_group_has_usable_carriers() {
+        for profile in DeviceRegistry::builtin().machines() {
+            if profile.preparation_mat_group.is_some() {
+                let mats = mats_for_profile(profile);
+                assert!(!mats.is_empty(), "{}", profile.id);
+                for mat in mats {
+                    assert!(mat.width_mm > 0.0 && mat.width_mm <= mat.nominal_width_mm);
+                    assert!(mat.length_mm > 0.0 && mat.length_mm <= mat.nominal_length_mm);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn file_preparation_uses_the_exact_model_and_never_enables_a_cutter_command() {
         let mut app = StencilApp::new(None);
         app.restore_machine_prefs();
@@ -329,7 +403,11 @@ mod tests {
             app.select_machine(model);
             app.send.device = "previous device".into();
             app.send.bluetooth_address = "previous address".into();
-            for mode in 0..=2 {
+            for mode in [
+                MakeConnection::Usb,
+                MakeConnection::BluetoothLe,
+                MakeConnection::BluetoothClassic,
+            ] {
                 app.send.connection_mode = mode;
                 assert!(!app.cutter_chosen(), "{model}");
                 assert!(!command_supported(&app.cut_command(true)), "{model}");
@@ -360,7 +438,7 @@ mod tests {
             app.select_machine(model);
             app.open_new_document(1);
             let cards = app.new_doc.cards(&[]);
-            let mats = stencilcraft_layout::machines::preparation_mats(model);
+            let mats = preparation_mats(model);
             assert_eq!(cards.len(), mats.len());
             for (i, (card, mat)) in cards.iter().zip(mats).enumerate() {
                 app.new_doc.pick(i, card);
@@ -407,7 +485,7 @@ mod tests {
         assert!(h.query_by_label("Export SVG…").is_some());
         h.get_by_label("Use cut area as page size").click();
         h.run();
-        let mat = &stencilcraft_layout::machines::preparation_mats("cricut-joy-xtra")[0];
+        let mat = &preparation_mats("cricut-joy-xtra")[0];
         let doc = &h.state().engine.doc;
         assert_eq!(
             (doc.board.width_mm, doc.board.height_mm),

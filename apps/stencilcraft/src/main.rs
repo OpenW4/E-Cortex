@@ -30,6 +30,7 @@ use craft_ui::text::{NumberField, TextField};
 use craft_ui::value_drag::{Slider, SliderScale};
 use panels::LocaleNumbers;
 use std::sync::Arc;
+use stencilcraft_machine::MakeConnection;
 
 use craft_behavior::EditEvent;
 use craft_behavior::dock::SplitSize;
@@ -1204,7 +1205,10 @@ fn mat_supported(
     mat: stencilcraft_machine::Mat,
 ) -> bool {
     mat == stencilcraft_machine::Mat::None
-        || caps.is_some_and(|c| c.protocol.is_silhouette() && c.mats.contains(&mat))
+        || caps.is_some_and(|c| {
+            c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+                && c.mats.contains(&mat)
+        })
 }
 
 pub fn mat_label(mat: stencilcraft_machine::Mat) -> &'static str {
@@ -1918,7 +1922,7 @@ pub struct SendTab {
     pub summary: Option<Vec<String>>,
     pub devices: Vec<(String, String, String)>,
     pub device: String,
-    pub connection_mode: u8,
+    pub connection_mode: MakeConnection,
     pub bluetooth_address: String,
     pub bluetooth_channel: u8,
     pub hardware_result: HardwareResult,
@@ -1967,7 +1971,7 @@ impl Default for SendTab {
             summary: None,
             devices: Vec::new(),
             device: String::new(),
-            connection_mode: 0,
+            connection_mode: MakeConnection::Usb,
             bluetooth_address: String::new(),
             bluetooth_channel: 1,
             hardware_result: Default::default(),
@@ -6135,15 +6139,15 @@ impl StencilApp {
             holder: self.send.holder,
             passes: self.send.passes,
             mirror: self.send.mirror,
-            bluetooth: (self.send.connection_mode != 0).then(|| {
+            bluetooth: (self.send.connection_mode != MakeConnection::Usb).then(|| {
                 stencilcraft_engine::hardware::BluetoothTarget {
-                    address: if self.send.connection_mode == 1 {
+                    address: if self.send.connection_mode == MakeConnection::BluetoothLe {
                         self.send.device.clone()
                     } else {
                         self.send.bluetooth_address.trim().to_owned()
                     },
                     channel: self.send.bluetooth_channel,
-                    ble: self.send.connection_mode == 1,
+                    ble: self.send.connection_mode == MakeConnection::BluetoothLe,
                 }
             }),
             send,
@@ -6278,29 +6282,26 @@ impl StencilApp {
         #[cfg(all(feature = "bluetooth", any(target_os = "linux", target_os = "macos")))]
         if let Some(profile) = profile {
             let previous = self.send.connection_mode;
-            // Bluetooth Classic (RFCOMM) has a Linux transport only.
-            #[cfg(target_os = "linux")]
-            let connections = [
-                Entry::new(0, "USB"),
-                Entry::new(1, "Bluetooth LE"),
-                Entry::new(2, "Bluetooth Classic"),
-            ];
-            #[cfg(not(target_os = "linux"))]
-            let connections = [Entry::new(0, "USB"), Entry::new(1, "Bluetooth LE")];
-            let connections: Vec<_> = connections
-                .into_iter()
-                .filter(|entry| {
-                    entry
-                        .value()
-                        .is_some_and(|mode| machine_catalog::connection_supported(profile, *mode))
+            let connections: Vec<_> = profile
+                .make_connections
+                .iter()
+                .copied()
+                .filter(|mode| machine_catalog::connection_supported(profile, *mode))
+                .map(|mode| {
+                    Entry::new(
+                        mode,
+                        match mode {
+                            MakeConnection::Usb => "USB",
+                            MakeConnection::BluetoothLe => "Bluetooth LE",
+                            MakeConnection::BluetoothClassic => "Bluetooth Classic",
+                        },
+                    )
                 })
                 .collect();
-            if !machine_catalog::connection_supported(profile, self.send.connection_mode) {
-                self.send.connection_mode = if machine_catalog::connection_supported(profile, 0) {
-                    0
-                } else {
-                    1
-                };
+            if !machine_catalog::connection_supported(profile, self.send.connection_mode)
+                && let Some(mode) = connections.first().and_then(|entry| entry.value())
+            {
+                self.send.connection_mode = *mode;
             }
             let _ = Select::new(
                 "Connection",
@@ -6315,7 +6316,7 @@ impl StencilApp {
                 self.send.summary = None;
             }
         }
-        if self.send.connection_mode == 2 {
+        if self.send.connection_mode == MakeConnection::BluetoothClassic {
             let _ = Text::new("Pair the Classic Bluetooth device in system settings; enter its Classic address and RFCOMM channel.").show(ui);
             ui.horizontal(|ui| {
                 let _ = Text::new("Bluetooth address")
@@ -6339,7 +6340,7 @@ impl StencilApp {
                 );
             });
         } else {
-            let (label, command) = if self.send.connection_mode == 1 {
+            let (label, command) = if self.send.connection_mode == MakeConnection::BluetoothLe {
                 (
                     // Linux lists the cutters paired in system settings; macOS listens
                     // for the ones advertising nearby.
@@ -6378,13 +6379,13 @@ impl StencilApp {
             )
             .id_salt("cutter-device")
             .show(ui);
-            if self.send.connection_mode == 0 && self.send.devices.len() > 1 {
+            if self.send.connection_mode == MakeConnection::Usb && self.send.devices.len() > 1 {
                 let count = self.send.devices.len();
                 let _ = Checkbox::new(Bind::bound(&mut self.send.all_cutters))
                     .label(format!("Send to all {count} cutters"))
                     .show(ui);
             }
-            if self.send.connection_mode == 0
+            if self.send.connection_mode == MakeConnection::Usb
                 && !self.send.device.is_empty()
                 && Button::new("Check status")
                     .id_salt("send-status")
@@ -6426,7 +6427,9 @@ impl StencilApp {
                 .show(ui);
         }
         if self.mat == stencilcraft_machine::Mat::None {
-            if caps.is_some_and(|c| c.roll_feed && c.protocol.is_silhouette()) {
+            if caps.is_some_and(|c| {
+                c.roll_feed && c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+            }) {
                 let _ = Text::new(
                     "Matless: backed materials only. Pop-out cardstock is not supported yet.",
                 )
@@ -6449,25 +6452,38 @@ impl StencilApp {
             self.send.speed_override = media.speed.unwrap_or(5);
         }
         ui.add_space(4.0);
-        let _ = Text::new(format!("Pressure  {}", self.send.pressure_override)).show(ui);
-        let mut pressure = f64::from(self.send.pressure_override);
-        let edit = Slider::new(Bind::given(pressure), 1.0..=33.0)
-            .label("Pressure")
-            .id_salt("send-pressure")
-            .step(1.0)
-            .show(ui);
-        if apply_edit(&mut pressure, &mut self.pressure_before, &edit.events) {
-            self.send.pressure_override = pressure as u8;
-        }
-        let _ = Text::new(format!("Speed  {}", self.send.speed_override)).show(ui);
-        let mut speed = f64::from(self.send.speed_override);
-        let edit = Slider::new(Bind::given(speed), 1.0..=30.0)
-            .label("Speed")
-            .id_salt("send-speed")
-            .step(1.0)
-            .show(ui);
-        if apply_edit(&mut speed, &mut self.speed_before, &edit.events) {
-            self.send.speed_override = speed as u8;
+        for (label, id, range, value, before) in [
+            (
+                "Pressure",
+                "send-pressure",
+                caps.and_then(|c| c.force.as_ref()),
+                &mut self.send.pressure_override,
+                &mut self.pressure_before,
+            ),
+            (
+                "Speed",
+                "send-speed",
+                caps.and_then(|c| c.speed.as_ref()),
+                &mut self.send.speed_override,
+                &mut self.speed_before,
+            ),
+        ] {
+            let Some(range) = range else { continue };
+            let Ok(min) = u8::try_from(range.min) else {
+                continue;
+            };
+            let max = u8::try_from(range.max).unwrap_or(u8::MAX);
+            *value = (*value).clamp(min, max);
+            let _ = Text::new(format!("{}  {}", i18n::t(label), *value)).show(ui);
+            let mut editing = f64::from(*value);
+            let edit = Slider::new(Bind::given(editing), f64::from(min)..=f64::from(max))
+                .label(i18n::t(label))
+                .id_salt(id)
+                .step(1.0)
+                .show(ui);
+            if apply_edit(&mut editing, before, &edit.events) {
+                *value = editing as u8;
+            }
         }
         let _ = Text::new("Action").show(ui);
         let actions = [Entry::new(false, "Cut"), Entry::new(true, "Draw with pen")];
@@ -6595,7 +6611,7 @@ impl StencilApp {
                 "Load the material and selected tool. The action applies to all visible paths.",
             )
             .show(ui);
-            let (validate_label, send_label) = if self.send.connection_mode != 0 {
+            let (validate_label, send_label) = if self.send.connection_mode != MakeConnection::Usb {
                 ("Validate Bluetooth cut", "Send cut via Bluetooth")
             } else {
                 ("Validate USB cut", "Send cut to selected USB cutter")
@@ -6918,8 +6934,9 @@ impl StencilApp {
                 .iter()
                 .map(|(id, (_, texture))| (*id, texture.id()))
                 .collect();
-            let physical_cut_border =
-                machine_catalog::caps(self.send.model).is_some_and(|c| c.protocol.is_silhouette());
+            let physical_cut_border = machine_catalog::caps(self.send.model).is_some_and(|c| {
+                c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+            });
             stencilcraft_ui_egui::paint_document(
                 &painter,
                 clip,

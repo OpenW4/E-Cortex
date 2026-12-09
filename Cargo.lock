@@ -6431,6 +6431,7 @@ dependencies = [
  "stencilcraft-kerf",
  "thiserror 2.0.21",
  "tiny-skia 0.12.0",
+ "toml",
  "vectorcraft-geom",
 ]
 

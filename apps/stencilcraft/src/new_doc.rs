@@ -33,8 +33,9 @@ pub const MAX_SAVED: usize = 40;
 /// The mark starter uses the desktop cutter registration layout.
 fn mark_starter_available(model: &str) -> bool {
     model == crate::machine_catalog::DESIGN_ONLY
-        || crate::machine_catalog::caps(model)
-            .is_some_and(|c| c.regmarks && c.protocol.is_silhouette())
+        || crate::machine_catalog::caps(model).is_some_and(|c| {
+            c.regmarks && c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+        })
 }
 
 /// Greatest kerf the dialog sets, millimetres (the options bar's range).
@@ -705,16 +706,20 @@ impl NewDocState {
     pub fn cards(&self, recent: &[RecentDoc]) -> Vec<Card> {
         if let Some(category) = self.tab.checked_sub(1).and_then(|i| CATEGORIES.get(i)) {
             if category.id == "mats" {
-                let mats = stencilcraft_layout::machines::preparation_mats(self.choice.model);
+                let mats = crate::machine_catalog::preparation_mats(self.choice.model);
                 if !mats.is_empty() {
                     return mats
                         .iter()
                         .map(|m| Card {
-                            title: format!("{} in", m.name.replace('x', " × ")),
+                            title: size_line(
+                                m.nominal_width_mm,
+                                m.nominal_length_mm,
+                                Units::Inches,
+                            ),
                             width_mm: m.width_mm,
                             height_mm: m.length_mm,
                             mat: Mat::None,
-                            preparation_mat: Some(m.name),
+                            preparation_mat: Some(m.name.as_str()),
                             thumb: Thumb::Blank,
                             kerf_mm: None,
                             starter: Starter::Nothing,
@@ -863,7 +868,7 @@ impl NewDocState {
             .chain(CATEGORIES.iter().map(|c| {
                 if c.id == "mats"
                     && !crate::machine_catalog::has_mats(self.choice.model)
-                    && stencilcraft_layout::machines::preparation_mats(self.choice.model).is_empty()
+                    && crate::machine_catalog::preparation_mats(self.choice.model).is_empty()
                 {
                     "Stock sizes"
                 } else {

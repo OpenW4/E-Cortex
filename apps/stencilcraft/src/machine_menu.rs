@@ -7,6 +7,7 @@ use eframe::egui;
 use stencilcraft_doc::{CutStyle, Document};
 use stencilcraft_engine::{Command, Engine};
 use stencilcraft_geom::BezPath;
+use stencilcraft_machine::MakeConnection;
 
 use crate::StencilApp;
 
@@ -68,7 +69,7 @@ impl StencilApp {
         }) {
             return false;
         }
-        if self.send.connection_mode == 2 {
+        if self.send.connection_mode == MakeConnection::BluetoothClassic {
             !self.send.bluetooth_address.trim().is_empty()
         } else {
             self.send.devices.iter().any(|(location, model, _)| {
@@ -84,7 +85,7 @@ impl StencilApp {
         };
         match action {
             MachineAction::Rescan => {
-                let command = if self.send.connection_mode == 1 {
+                let command = if self.send.connection_mode == MakeConnection::BluetoothLe {
                     stencilcraft_engine::HardwareCommand::BluetoothDevices
                 } else {
                     stencilcraft_engine::HardwareCommand::Devices

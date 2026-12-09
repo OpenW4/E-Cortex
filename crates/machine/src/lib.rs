@@ -33,7 +33,9 @@ pub mod protocol;
 mod registry;
 pub mod transport;
 
-pub use capabilities::{Capabilities, Dialect, ProtocolId, Range, Support};
+pub use capabilities::{
+    Capabilities, Dialect, MakeConnection, MakeExport, ProtocolId, Range, StockSurface, Support,
+};
 pub use driver::{MachineDriver, dry_run};
 pub use job::{
     BBoxMm, CutJob, CutOrder, LayerPaths, LayerSettings, MAX_BLADE_DIAMETER_MM,

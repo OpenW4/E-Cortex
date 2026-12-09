@@ -84,6 +84,35 @@ impl Range {
     }
 }
 
+/// How the document relates to the material loaded on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StockSurface {
+    #[default]
+    Sheet,
+    /// Roller-fed cutter with the selectable physical carrier and page cut border.
+    RollerCarrier,
+    WorkArea,
+}
+
+/// File handoff supported by the desktop Make workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MakeExport {
+    #[default]
+    Vector,
+    Gcode,
+}
+
+/// Direct transports implemented for the catalog model by Make.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MakeConnection {
+    Usb,
+    BluetoothLe,
+    BluetoothClassic,
+}
+
 /// Everything known about one machine (one `[[machine]]` in `machines.toml`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +123,14 @@ pub struct Capabilities {
     #[serde(default)]
     pub vendor: String,
     pub protocol: ProtocolId,
+    #[serde(default)]
+    pub stock_surface: StockSurface,
+    /// Layout catalog mat group supplying the preparation mat dimensions.
+    pub preparation_mat_group: Option<String>,
+    #[serde(default)]
+    pub make_export: MakeExport,
+    #[serde(default)]
+    pub make_connections: Vec<MakeConnection>,
     #[serde(default)]
     pub support: Support,
     /// USB `vvvv:pppp` (hex); see `usb_ids`.

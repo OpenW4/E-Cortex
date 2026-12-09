@@ -514,8 +514,8 @@ fn cut_area(
         ));
     }
     if let Some(name) = &options.mat {
-        let Some(mat) = profile.mats.iter().find(|m| m.name == name) else {
-            let names: Vec<&str> = profile.mats.iter().map(|m| m.name).collect();
+        let Some(mat) = profile.mats.iter().find(|m| m.name == *name) else {
+            let names: Vec<&str> = profile.mats.iter().map(|m| m.name.as_str()).collect();
             return invalid(format!(
                 "{} has no {name} mat; it takes {}",
                 profile.name,

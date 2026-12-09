@@ -238,6 +238,13 @@ transport use file export. Grbl offers G-code. Plotters and Cricut offer SVG/DXF
 These vector exports include paths assigned to non-guide operations. Make reports path
 coverage and omits images. Set the page to the stock or work area you actually have.
 
+To add a desktop model using existing workflows, declare its stock surface, export
+handoff, supported direct connections, and optional preparation mat group in
+`crates/machine/machines.toml`. A machine with no direct connections gets file
+handoff. Define new mat sizes in `crates/layout/mat-groups.toml`. Each entry gives
+a nominal size and usable cutting area in millimetres. Both layout and the desktop
+read that catalog.
+
 Ordinary Cricut adhesive mats are preparation surfaces. The chooser gives their nominal
 size and usable cutting area. Selecting a mat keeps the page and artwork in place.
 **Use cut area as page size** changes the page only. Joy and Joy Xtra have different

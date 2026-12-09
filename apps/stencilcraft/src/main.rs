@@ -1001,6 +1001,7 @@ pub enum TopMenuAction {
     Arrange(stencilcraft_engine::document::ArrangeOrder),
     Group,
     Ungroup,
+    FitImageToBoard,
     Delete,
     SelectAll,
     Deselect,
@@ -4744,6 +4745,11 @@ impl StencilApp {
             }
             TopMenuAction::Duplicate => self.duplicate_selection(),
             TopMenuAction::Group => self.group_selection(),
+            TopMenuAction::FitImageToBoard => {
+                if let Some(id) = self.selected_image {
+                    self.run_command(Command::ImageFitBoard { id });
+                }
+            }
             TopMenuAction::Ungroup => self.ungroup_selection(),
             TopMenuAction::Cut => self.clipboard_cut(),
             TopMenuAction::Copy => self.clipboard_copy(),

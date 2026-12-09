@@ -672,6 +672,9 @@ fn object(app: &StencilApp) -> Vec<MenuEntry<A>> {
         SEP,
         edit("Expand…", E::ToPath, any),
         todo("Expand Appearance"),
+        item("Fit Image to Board", A::FitImageToBoard)
+            .enabled(app.selected_image.is_some())
+            .into(),
         todo("Crop Image"),
         todo("Rasterize…"),
         todo("Create Trim Marks"),

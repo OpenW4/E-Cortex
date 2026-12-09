@@ -142,7 +142,8 @@ recomputes and round-trips so a kerf build is always present in tests).
 
 ## Platforms
 
-- **macOS/Windows**: plain `cargo`, no system dependencies.
+- **macOS/Windows**: plain `cargo`, no system dependencies. Default macOS desktop builds
+  include Bluetooth LE through CoreBluetooth.
 - **Linux**: default desktop builds include Bluetooth and need `pkg-config` and
   the D-Bus development headers (`libdbus-1-dev` on Debian/Ubuntu). To build the
   desktop without Bluetooth, use `cargo build -p stencilcraft --no-default-features

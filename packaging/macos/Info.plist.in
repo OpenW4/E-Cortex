@@ -42,6 +42,9 @@
   <true/>
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
+  <!-- Required before the first CoreBluetooth call; without it macOS ends the app. -->
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>StencilCraft uses Bluetooth to find your cutting machine and send cut jobs to it.</string>
   <key>NSHumanReadableCopyright</key>
   <string>Copyright © the StencilCraft authors. MIT OR Apache-2.0.</string>
 

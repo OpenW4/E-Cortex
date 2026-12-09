@@ -16,7 +16,7 @@ edits shapes, previews kerf, saves/opens `.stencilcraft`.
 | Editing tools | working foundation | VectorCraft-backed ellipse, polygon, star, transforms, Pathfinder, alignment/distribution and journal-based undo/redo; StencilCraft retains its millimetre document metadata |
 | UI | working | Craft-suite desktop shell (`TitleBar`, `MenuBar`, `OptionsBar`, `ToolRail`, `Rulers`, `BezierOverlay`, `PenDraft`), canvas pan/zoom with Fit (F) and Center (C), layers & objects panel, click/box/lasso multi-select, Pathfinder, cached compensated kerf preview, persisted settings |
 | Agent surface | working | CLI `run`/MCP tools and legacy JSON-lines control; desktop `--control` drives the visible document; shared bounded JSON-RPC and MCP session envelopes |
-| Machine control | preliminary | 32-model catalog (Silhouette/Graphtec, Graphtec CE, generic GP-GL/HP-GL/DMPL), limit-checked encoders, `nusb` USB and Linux Bluetooth LE/Classic; Cameo 4 BLE firmware/status and blade-up movement verified, cutting unverified (docs/machine.md) |
+| Machine control | preliminary | 32-model catalog (Silhouette/Graphtec, Graphtec CE, generic GP-GL/HP-GL/DMPL), limit-checked encoders, `nusb` USB, Bluetooth LE on Linux (BlueZ) and macOS (CoreBluetooth) and Linux Bluetooth Classic; Cameo 4 BLE firmware/status and blade-up movement verified on Linux, Cameo 5 BLE queries and a completed Test Cut verified on macOS, cut scale and origin wrong (#211) (docs/machine.md) |
 | Craft-libs & parity | integrated | `craft-ui`, `craft-theme`, `craft-window`, `craft-settings`, `craft-atomic` integrated across desktop app; design aligns with VectorCraft and laser/vinyl prep suites |
 | Platforms | preliminary | desktop native OK; wasm planned |
 
@@ -99,6 +99,14 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-05 — Bluetooth LE on macOS: Make offers a Bluetooth LE connection and finds
+  cutters advertising nearby, through a CoreBluetooth transport (`btleplug`) beside the
+  Linux BlueZ one; Bluetooth was Linux only. Measured on a Cameo 5 (firmware V1.05,
+  macOS 27.2): discovery, connecting, the firmware, status and tool queries, and a Test Cut
+  that ran to completion once the link was held until the cutter stopped reporting busy
+  (dropping it after the last byte stopped the job at its first move). That cut had the
+  wrong scale and origin (#211). Windows still has no Bluetooth transport (#210).
+  Measured: `cargo xtask ci`.
 - 2026-12-04 — Shape picking, the lasso, and contour nesting in layout and machine jobs use
   VectorCraft's hit testing (`vectorcraft_geom::hit`) instead of local ray casts and the
   canvas's own segment distance; picking now measures the exact outline in millimetres

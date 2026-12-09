@@ -4,7 +4,7 @@
 explicitly, sends them. It covers the Silhouette/Graphtec family that speaks the
 ASCII GP-GL dialect over USB (vendor `0b4d`, plus `3844` for the CAMEO 5 Alpha
 line), professional Graphtec CE cutters, and any HP-GL or DMPL sign cutter (Roland,
-USCutter, Vinyl Express, …), and Grbl G-code lasers/knife CNCs. Linux also supports Bluetooth LE and experimental Bluetooth Classic RFCOMM. Cricut machines
+USCutter, Vinyl Express, …), and Grbl G-code lasers/knife CNCs. Linux and macOS also support Bluetooth LE; Linux adds experimental Bluetooth Classic RFCOMM. Cricut machines
 have registry slots but are export-only — see [Cricut](#cricut). The driver
 architecture (CutJob, Capabilities, Protocol, Transport, DeviceRegistry) is in
 [`machine-architecture.md`](machine-architecture.md).
@@ -217,7 +217,7 @@ run `--bbox` first to see where the job lands.
 | `MockTransport` | — | scripted replies, for tests/simulation |
 | `SerialTransport` | `serial` | tty/COM devices, OS-paired Bluetooth rfcomm ports |
 | `UsbTransport` | `usb` | `nusb` 0.2 (MIT OR Apache-2.0, pure Rust): bulk OUT/IN on interface 0, kernel driver detached, 5 s timeouts. Implemented, not yet exercised on real hardware by us. |
-| Bluetooth | LE and Classic RFCOMM | Linux BLE paired-device discovery and firmware/status queries plus blade-up movement verified on Cameo 4; cutting and Classic remain unverified. |
+| Bluetooth | LE and Classic RFCOMM | Linux BLE paired-device discovery and firmware/status queries plus blade-up movement verified on Cameo 4; cutting and Classic remain unverified. macOS BLE (`btleplug`, MIT/Apache-2.0/BSD-3-Clause) discovery, firmware/status/tool queries and a completed Test Cut verified on Cameo 5; the cut's scale and origin were wrong (#211). Windows has no Bluetooth transport. |
 
 CLI:
 
@@ -354,6 +354,34 @@ inspect the cutter before retrying.
 
 The Flatpak requires Bluetooth socket, network namespace and BlueZ permissions;
 see [development](development.md#flatpak-bluetooth-access).
+
+## Bluetooth LE on macOS
+
+In Make select **Bluetooth LE**, choose **Find Bluetooth cutters**, and select
+the cutter. macOS gives an application no list of paired devices, so discovery
+listens for about five seconds for nearby devices whose advertised name matches
+a Bluetooth-capable model in the catalog; the cutter must be on, in range and
+not connected to another app. A cutter is identified by the UUID macOS gives it,
+which differs on each computer. Send looks for that device again, connects,
+checks the cutter service, firmware and readiness, then transmits. The link
+lasts only while StencilCraft holds it, so Send then asks the cutter for its
+status for as long as it reports busy and only then disconnects; Make says
+whether the cutter reported that it had finished. If the cutter reports that no media
+is loaded, the link fails, or 30 seconds pass after its last busy answer without
+a steady ready one, Send gives up and says so. macOS asks for pairing itself if the
+cutter requires it.
+
+macOS asks once whether StencilCraft may use Bluetooth (System Settings ›
+Privacy & Security › Bluetooth); when run from a terminal, the permission is
+the terminal's. Bluetooth Classic is not available on macOS.
+
+On one Cameo 5 (firmware V1.05, macOS 27.2), discovery, connecting, and the
+firmware, ready-status and tool queries were verified over BLE, and a Test Cut
+sent from Make ran to completion. The cut came out at the wrong scale and
+origin; the cause is not yet known (issue #211). Print &
+Cut registration and other models have not been verified. A write failure may occur after
+partial delivery; check the cutter before retrying. Windows has no Bluetooth
+transport yet (issue #210).
 
 ## Bluetooth LE on Linux
 

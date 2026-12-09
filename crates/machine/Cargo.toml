@@ -26,8 +26,15 @@ bluer = { version = "0.17.4", optional = true, features = ["rfcomm", "bluetoothd
 tokio = { version = "1", optional = true, features = ["rt", "net", "time", "io-util"] }
 futures-util = { version = "0.3", optional = true }
 
+# Bluetooth LE on macOS (CoreBluetooth); Linux keeps `bluer` above.
+# MIT/Apache-2.0/BSD-3-Clause.
+[target.'cfg(target_os = "macos")'.dependencies]
+btleplug = { version = "0.13.5", optional = true }
+tokio = { version = "1", optional = true, features = ["rt", "rt-multi-thread", "time"] }
+futures-util = { version = "0.3", optional = true }
+
 [features]
-bluetooth = ["dep:bluer", "dep:tokio", "dep:futures-util"]
+bluetooth = ["dep:bluer", "dep:btleplug", "dep:tokio", "dep:futures-util"]
 default = []
 # Real serial transports (USB CDC/ACM devices that expose a tty, BLE-over-RFCOMM
 # via an OS-paired /dev/rfcomm*, etc.). Everything else in this crate is

@@ -103,8 +103,12 @@ opt-level = 2
 debug = false
 
 [profile.dev]
-opt-level = 1
+opt-level = 0
 debug = "line-tables-only"
+
+# Keep hot rasterization code at opt-level = 1 so pixel/tracing tests stay fast.
+[profile.dev.package.stencilcraft-raster]
+opt-level = 1
 
 [profile.release]
 lto = "thin"

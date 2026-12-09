@@ -490,8 +490,8 @@ JPEG at `dpi` (render capped at 64 million pixels).
 
 `hardware.devices` enumerates connected cutter-vendor USB descriptors.
 `hardware.cut` takes `model` (catalog id), `location` (from discovery), `mat`,
-`force`, `speed`, optional AutoBlade `depth` (0–10), `tool`, `draw`, `holder`, `passes`, `mirror`, optional `bluetooth` ({`address`, `channel`, `ble`}, Linux BLE or experimental Classic RFCOMM), and `send` (defaults false). Matless jobs are bounded by the document board size. False validates visible document
+`force`, `speed`, optional AutoBlade `depth` (0–10), `tool`, `draw`, `holder`, `passes`, `mirror`, optional `bluetooth` ({`address`, `channel`, `ble`}, BLE on Linux and macOS, or experimental Classic RFCOMM on Linux), and `send` (defaults false). Matless jobs are bounded by the document board size. False validates visible document
 paths; **true physically submits the cut**. These commands do not change document
 history. USB requires the engine `usb` feature (enabled by the desktop).
 
-`hardware.bluetooth_devices` lists paired recognized Linux BLE cutters without sending a job.
+A BLE send on macOS returns after the cutter stops reporting busy, with `finished` true, or false if the cutter did not confirm that (it reported no media, the link failed, or 30 seconds passed after its last busy answer without a steady ready one). `hardware.bluetooth_devices` lists recognized BLE cutters without sending a job: the paired ones on Linux, the ones advertising nearby on macOS (a scan of about five seconds).

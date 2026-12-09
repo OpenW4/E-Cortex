@@ -1,8 +1,6 @@
-//! Linux BlueZ BLE transport for the Silhouette cutter GATT service.
-//!
-//! Characteristic roles are documented in the public discussion at
-//! https://github.com/fablabnbg/inkscape-silhouette/issues/88 and were checked
-//! against the connected Cameo 4 with a non-cutting firmware query.
+//! Linux BlueZ BLE transport for the Silhouette cutter GATT service
+//! (`ble_gatt.rs` records where its layout comes from).
+use super::ble_gatt::{INDICATE, MAX_REPLY, PACKET, SERVICE, WRITE};
 use super::{DEFAULT_TIMEOUT, Transport};
 use crate::{DeviceRegistry, MachineError};
 use bluer::gatt::{
@@ -11,12 +9,6 @@ use bluer::gatt::{
 };
 use futures_util::{StreamExt, stream::BoxStream};
 use std::{collections::VecDeque, time::Duration};
-
-const SERVICE: &str = "e2088282-4fde-42f9-bb22-6ec3c7ed8f91";
-const WRITE: &str = "6d92661d-f429-4d67-929b-28e7a9780912";
-const INDICATE: &str = "8dcf199a-30e7-4bd4-beb6-beb57dca866c";
-const PACKET: usize = 20; // fits the minimum BLE ATT MTU, including protocol overhead
-const MAX_REPLY: usize = 65_536;
 
 fn error(context: &str, err: impl std::fmt::Display) -> MachineError {
     MachineError::Transport(format!("Bluetooth LE {context}: {err}"))

@@ -4,9 +4,10 @@
 //! (`usb`, `usb:1-4`, `serial:/dev/ttyUSB0@115200`, `tcp:host:9100`,
 //! `file:job.plt`, `stdout`).
 //!
-//! Bluetooth is a documented future implementation (see
-//! `docs/machine-architecture.md`); today an OS-paired RFCOMM port works
-//! through the serial transport.
+//! Bluetooth LE has a BlueZ backend on Linux (`ble.rs`) and a CoreBluetooth
+//! backend on macOS (`ble_central.rs`); Bluetooth Classic RFCOMM is
+//! Linux only (`bluetooth.rs`). An OS-paired RFCOMM port also works through the
+//! serial transport.
 
 use std::collections::VecDeque;
 use std::io::Write as _;
@@ -16,6 +17,10 @@ use crate::MachineError;
 
 #[cfg(all(feature = "bluetooth", target_os = "linux"))]
 mod ble;
+#[cfg(all(feature = "bluetooth", target_os = "macos"))]
+mod ble_central;
+#[cfg(all(feature = "bluetooth", any(target_os = "linux", target_os = "macos")))]
+mod ble_gatt;
 #[cfg(all(feature = "bluetooth", target_os = "linux"))]
 mod bluetooth;
 mod net;
@@ -26,6 +31,8 @@ mod usb;
 
 #[cfg(all(feature = "bluetooth", target_os = "linux"))]
 pub use ble::{BleTransport, list_ble_devices};
+#[cfg(all(feature = "bluetooth", target_os = "macos"))]
+pub use ble_central::{BleTransport, list_ble_devices};
 #[cfg(all(feature = "bluetooth", target_os = "linux"))]
 pub use bluetooth::BluetoothTransport;
 pub use net::TcpTransport;
@@ -34,7 +41,7 @@ pub use serial::SerialTransport;
 #[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
 pub use usb::{UsbTransport, list_usb_devices};
 
-#[cfg(all(feature = "bluetooth", target_os = "linux"))]
+#[cfg(all(feature = "bluetooth", any(target_os = "linux", target_os = "macos")))]
 fn ensure_blocking_context() -> Result<(), crate::MachineError> {
     if tokio::runtime::Handle::try_current().is_ok() {
         return Err(crate::MachineError::Transport(

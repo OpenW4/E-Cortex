@@ -6654,9 +6654,7 @@ impl StencilApp {
     /// build the summary lines shown in the Send tab (always a dry run).
     pub fn encode_send_summary(&self) -> Vec<String> {
         let mut out = Vec::new();
-        let Some(model) = stencilcraft_machine::Model::by_id(self.send.model)
-            .filter(|m| m.caps().is_some_and(|c| c.encodable()))
-        else {
+        let Some(caps) = machine_catalog::caps(self.send.model).filter(|c| c.encodable()) else {
             return vec![i18n::t("This profile uses file export in Make.")];
         };
         let paths = machine_paths(&self.engine.doc);
@@ -6678,8 +6676,8 @@ impl StencilApp {
         settings.pressure = Some(self.send.pressure_override);
         settings.speed = Some(self.send.speed_override);
         settings.mat = self.mat;
-        let program = stencilcraft_machine::encode_cut(
-            model,
+        let program = stencilcraft_machine::encode_cut_for_caps(
+            caps,
             &settings,
             &paths,
             &stencilcraft_machine::PlotOptions::default(),
@@ -6689,7 +6687,7 @@ impl StencilApp {
             "{} commands, {} bytes for {}",
             program.commands.len(),
             program.to_stream().len(),
-            model.caps().map_or(model.id(), |c| c.name.as_str()),
+            caps.name,
         ));
         if let Some((sd, sr, ed, er)) = program.bbox_mm {
             out.push(format!(

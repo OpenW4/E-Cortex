@@ -278,6 +278,50 @@ fn preview_encoding_clamps_to_model_limits() {
 }
 
 #[test]
+fn preview_encoding_from_capabilities_works_without_model_enum_variant() {
+    let catalog = DeviceRegistry::from_toml(
+        r#"
+        [[machine]]
+        id = "custom-cameo"
+        name = "Custom Cameo"
+        protocol = "silhouette-cameo4"
+        force = { min = 1, max = 33, unit = "steps" }
+        speed = { min = 1, max = 30, unit = "steps" }
+        tools = ["autoblade"]
+
+        [[machine]]
+        id = "custom-export-only"
+        name = "Custom Export Only"
+        protocol = "export-only"
+        support = "export-only"
+    "#,
+    )
+    .expect("valid catalog");
+    let (_, mut settings) = vinyl_pro();
+    settings.pressure = Some(50);
+    let custom = catalog.by_id("custom-cameo").expect("custom model");
+    let program = encode_cut_for_caps(
+        custom,
+        &settings,
+        &square_paths(),
+        &PlotOptions::default(),
+        false,
+    );
+    assert!(!program.commands.is_empty());
+    assert!(program.transcript().iter().any(|c| c == "FX33,1"));
+
+    let export_only = catalog.by_id("custom-export-only").expect("export only");
+    let empty = encode_cut_for_caps(
+        export_only,
+        &settings,
+        &square_paths(),
+        &PlotOptions::default(),
+        false,
+    );
+    assert!(empty.commands.is_empty());
+}
+
+#[test]
 fn checked_encoding_rejects_out_of_range_values() {
     let paths = square_paths();
     let opts = PlotOptions::default();

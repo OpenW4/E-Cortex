@@ -236,8 +236,9 @@ Fresh desktop preferences start in Design only. Choosing a machine saves it for 
 session immediately, including when you close New Document without creating a file. Make offers the transports compiled into
 the application and documented for the selected profile. Profiles without a desktop
 transport use file export. Grbl offers G-code. Plotters and Cricut offer SVG/DXF.
-These vector exports include paths assigned to non-guide operations. Make reports path
-coverage and omits images. Set the page to the stock or work area you actually have.
+These Make exports include paths assigned to visible non-guide operations (while File › Export
+keeps all non-guide operations). Make reports path coverage and omits images. Set the page to
+the stock or work area you actually have.
 
 To add a desktop model using existing workflows, declare its stock surface, export
 handoff, supported direct connections, and optional preparation mat group in
@@ -248,18 +249,30 @@ read that catalog.
 
 Ordinary Cricut adhesive mats are preparation surfaces. The chooser gives their nominal
 size and usable cutting area. Selecting a mat keeps the page and artwork in place.
-**Use cut area as page size** changes the page only. Joy and Joy Xtra have different
-mats. Maker and Explore use 12 × 12 or 12 × 24 in mats. Venture uses 24 × 12 or
-24 × 28 in mats. Matless preparation requires compatible material and a supporting
+**Use cut area as page size** changes the page only. Each ordinary Cricut adhesive mat
+reserves a 0.25 in (6.35 mm) border on all four edges (`crates/layout/mat-groups.toml`):
+
+| Group | Models | Nominal mat size | Usable cut area |
+|---|---|---|---|
+| `cricut` | Maker / Maker 3 / Explore Air 2 / Explore 3 | 12 × 12 in (304.8 × 304.8 mm) | 11.5 × 11.5 in (292.1 × 292.1 mm) |
+| `cricut` | Maker / Maker 3 / Explore Air 2 / Explore 3 | 12 × 24 in (304.8 × 609.6 mm) | 11.5 × 23.5 in (292.1 × 596.9 mm) |
+| `joy` | Joy | 4.5 × 6.5 in (114.3 × 165.1 mm) | 4.25 × 6.25 in (107.95 × 158.75 mm) |
+| `joy` | Joy | 4.5 × 12 in (114.3 × 304.8 mm) | 4.25 × 11.75 in (107.95 × 298.45 mm) |
+| `joy-xtra` | Joy Xtra | 8.5 × 12 in (215.9 × 304.8 mm) | 8.25 × 11.75 in (209.55 × 298.45 mm) |
+| `venture` | Venture | 24 × 12 in (609.6 × 304.8 mm) | 23.5 × 11.5 in (596.9 × 292.1 mm) |
+| `venture` | Venture | 24 × 28 in (609.6 × 711.2 mm) | 23.5 × 27.5 in (596.9 × 698.5 mm) |
+
+Matless preparation requires compatible material and a supporting
 model. The original Maker and Explore Air 2 require a mat. Card mats, adhesive-grip
 variants, machine-specific registration, and matless feed validation are outside this
 desktop preparation workflow.
 
-Source dimensions and load types are in the manufacturer’s
+Source dimensions, usable cut areas, and load types are in the manufacturer’s
 [material loading table](https://help.cricut.com/hc/en-us/articles/360009504333-How-to-change-the-mat-or-material-size-in-Design-Space),
 [Joy guide](https://help.cricut.com/hc/en-us/articles/360042981173-Cricut-Joy-Quick-Start-Guide),
 [Joy Xtra guide](https://help.cricut.com/hc/en-us/articles/26308155935895-Cricut-Joy-Xtra-Quick-Start-Guide),
-and [Venture guide](https://help.cricut.com/hc/en-us/articles/15863937671319-Cricut-Venture-Quick-Start-Guide).
+and [Venture guide](https://help.cricut.com/hc/en-us/articles/15863937671319-Cricut-Venture-Quick-Start-Guide)
+(see also [Cricut materials and tools](cricut-design-space/materials-and-tools.md)).
 
 ## Cricut
 

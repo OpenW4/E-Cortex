@@ -115,6 +115,14 @@ pub fn prep_choice(model: &str, wanted: &str) -> Option<&'static str> {
     )
 }
 
+/// Resolve `wanted` only when `model` explicitly supports that preparation surface.
+pub fn compatible_prep_surface(model: &str, wanted: &str) -> Option<&'static str> {
+    if wanted.is_empty() {
+        return None;
+    }
+    prep_choice(model, wanted).filter(|&choice| choice == wanted)
+}
+
 /// A preparation mat belongs to the file workflow. Only an explicit button press changes the page.
 pub fn prep_controls(
     ui: &mut egui::Ui,
@@ -205,7 +213,54 @@ pub fn command_supported(command: &stencilcraft_engine::HardwareCommand) -> bool
     caps(model).is_some_and(|c| connection_supported(c, mode))
 }
 
+/// A copy of `doc` keeping only visible non-guide operations, matching Make's export coverage
+/// count and G-code operation filter. General File › Export remains unchanged.
+pub fn make_export_document(doc: &stencilcraft_doc::Document) -> stencilcraft_doc::Document {
+    let mut filtered = doc.clone();
+    filtered
+        .operations
+        .retain(|op| !op.kind.is_guide() && op.visible);
+    filtered
+}
+
+/// `(included, total)` visible paths for Make's export summary.
+pub fn make_export_counts(doc: &stencilcraft_doc::Document) -> (usize, usize) {
+    let assigned: std::collections::BTreeSet<_> = doc
+        .operations
+        .iter()
+        .filter(|op| !op.kind.is_guide() && op.visible)
+        .flat_map(|op| op.members.iter().copied())
+        .collect();
+    let total = doc.shapes().filter(|s| !s.hidden).count();
+    let included = doc
+        .shapes()
+        .filter(|s| !s.hidden && assigned.contains(&s.id) && !s.cut_path().elements().is_empty())
+        .count();
+    (included, total)
+}
+
 impl StencilApp {
+    fn export_make_vector(&mut self, extension: &str) {
+        let label = extension.to_ascii_uppercase();
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(&label, &[extension])
+            .set_file_name(format!("export.{extension}"))
+            .save_file()
+        {
+            let filtered = make_export_document(&self.engine.doc);
+            match stencilcraft_import::write_document(&filtered, extension, 300.0) {
+                Ok(bytes) => {
+                    if let Err(e) = std::fs::write(&path, bytes) {
+                        self.status = format!("export failed: {e}");
+                    } else {
+                        self.status = format!("exported {label} to {}", path.display());
+                    }
+                }
+                Err(e) => self.status = format!("{label} export error: {e}"),
+            }
+        }
+    }
+
     pub(crate) fn preparation_surface_ui(&mut self, ui: &mut egui::Ui) {
         let board = (
             self.engine.doc.board.width_mm,
@@ -284,20 +339,7 @@ impl StencilApp {
         let _ = Text::new(i18n::t(message)).show(ui);
         self.preparation_surface_ui(ui);
         self.stock_size_ui(ui);
-        let doc = &self.engine.doc;
-        let assigned: std::collections::BTreeSet<_> = doc
-            .operations
-            .iter()
-            .filter(|op| !op.kind.is_guide() && op.visible)
-            .flat_map(|op| op.members.iter().copied())
-            .collect();
-        let total = doc.shapes().filter(|s| !s.hidden).count();
-        let included = doc
-            .shapes()
-            .filter(|s| {
-                !s.hidden && assigned.contains(&s.id) && !s.cut_path().elements().is_empty()
-            })
-            .count();
+        let (included, total) = make_export_counts(&self.engine.doc);
         let _ = Text::new(i18n::fill(
             "Export includes {included} of {total} visible paths.",
             &[
@@ -312,25 +354,28 @@ impl StencilApp {
             ))
             .show(ui);
         }
-        if !doc.images.is_empty() {
+        if !self.engine.doc.images.is_empty() {
             let _ = Text::new(i18n::t("These exports include vector paths only.")).show(ui);
         }
-        let actions: &[_] = if gcode {
-            &[("Export G-code…", TopMenuAction::ExportGcode)]
-        } else {
-            &[
-                ("Export SVG…", TopMenuAction::ExportSvg),
-                ("Export DXF…", TopMenuAction::ExportDxf),
-            ]
-        };
-        for (label, action) in actions {
-            if Button::new(i18n::t(label))
+        if gcode {
+            if Button::new(i18n::t("Export G-code…"))
                 .enabled(included > 0)
-                .id_salt(("make-export", label))
+                .id_salt(("make-export", "Export G-code…"))
                 .show(ui)
                 .clicked()
             {
-                self.handle_menu_action(*action);
+                self.handle_menu_action(TopMenuAction::ExportGcode);
+            }
+        } else {
+            for (label, ext) in [("Export SVG…", "svg"), ("Export DXF…", "dxf")] {
+                if Button::new(i18n::t(label))
+                    .enabled(included > 0)
+                    .id_salt(("make-export", label))
+                    .show(ui)
+                    .clicked()
+                {
+                    self.export_make_vector(ext);
+                }
             }
         }
     }
@@ -545,5 +590,74 @@ mod tests {
             (mat.width_mm, mat.length_mm)
         );
         assert_eq!(doc.shapes, original.shapes);
+    }
+
+    #[test]
+    fn make_vector_export_and_count_omit_hidden_operations_without_changing_document_export() {
+        let mut app = StencilApp::new(None);
+        app.run_command(Command::ShapeAddRect {
+            x: 10.0,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        });
+        app.run_command(Command::ShapeAddRect {
+            x: 50.0,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        });
+        let ids: Vec<_> = app.engine.doc.shapes().map(|s| s.id).collect();
+        assert_eq!(ids.len(), 2);
+        let mut doc = app.engine.doc.clone();
+        doc.operations = vec![
+            stencilcraft_doc::Operation {
+                id: 1,
+                name: "VisibleCut".into(),
+                kind: stencilcraft_doc::OperationKind::Cut,
+                settings: Default::default(),
+                color: None,
+                visible: true,
+                locked: false,
+                members: vec![ids[0]],
+                icon: None,
+            },
+            stencilcraft_doc::Operation {
+                id: 2,
+                name: "HiddenCut".into(),
+                kind: stencilcraft_doc::OperationKind::Cut,
+                settings: Default::default(),
+                color: None,
+                visible: false,
+                locked: false,
+                members: vec![ids[1]],
+                icon: None,
+            },
+        ];
+
+        assert_eq!(make_export_counts(&doc), (1, 2));
+
+        let make_doc = make_export_document(&doc);
+        let make_svg = String::from_utf8(
+            stencilcraft_import::write_document(&make_doc, "svg", 300.0).expect("make svg"),
+        )
+        .expect("utf8 svg");
+        assert!(make_svg.contains("VisibleCut"));
+        assert!(!make_svg.contains("HiddenCut"));
+
+        let make_dxf = String::from_utf8(
+            stencilcraft_import::write_document(&make_doc, "dxf", 300.0).expect("make dxf"),
+        )
+        .expect("utf8 dxf");
+        assert!(make_dxf.contains("STENCILCRAFT-VISIBLECUT"));
+        assert!(!make_dxf.contains("STENCILCRAFT-HIDDENCUT"));
+
+        // General document export still retains the hidden operation layer.
+        let full_svg = String::from_utf8(
+            stencilcraft_import::write_document(&doc, "svg", 300.0).expect("full svg"),
+        )
+        .expect("utf8 full svg");
+        assert!(full_svg.contains("VisibleCut"));
+        assert!(full_svg.contains("HiddenCut"));
     }
 }

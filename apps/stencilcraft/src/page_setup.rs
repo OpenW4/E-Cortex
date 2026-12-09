@@ -30,16 +30,20 @@ pub const MEDIA_PRESETS: &[(PagePreset, &str)] = &[
 ];
 
 fn media_preset_available(model: &str, preset: PagePreset) -> bool {
+    media_preset_available_for(crate::machine_catalog::caps(model), preset)
+}
+
+fn media_preset_available_for(
+    caps: Option<&stencilcraft_machine::Capabilities>,
+    preset: PagePreset,
+) -> bool {
     use stencilcraft_machine::Mat;
+    let prep_group = caps.and_then(|c| c.preparation_mat_group.as_deref());
     match preset {
-        PagePreset::Mat12x12 => {
-            crate::mat_supported(crate::machine_catalog::caps(model), Mat::Cameo12x12)
-        }
-        PagePreset::Mat12x24 => {
-            crate::mat_supported(crate::machine_catalog::caps(model), Mat::Cameo12x24)
-        }
-        PagePreset::JoyMat4_5x6_5 | PagePreset::JoyMat4_5x12 => model == "cricut-joy",
-        PagePreset::JoyXtraMat8_5x12 => model == "cricut-joy-xtra",
+        PagePreset::Mat12x12 => crate::mat_supported(caps, Mat::Cameo12x12),
+        PagePreset::Mat12x24 => crate::mat_supported(caps, Mat::Cameo12x24),
+        PagePreset::JoyMat4_5x6_5 | PagePreset::JoyMat4_5x12 => prep_group == Some("joy"),
+        PagePreset::JoyXtraMat8_5x12 => prep_group == Some("joy-xtra"),
         _ => true,
     }
 }
@@ -402,5 +406,92 @@ mod tests {
         assert_eq!(preset_for(279.4, 215.9), PagePreset::Letter);
         assert_eq!(preset_for(100.0, 150.0), PagePreset::Custom);
         assert_eq!(preset_for(f64::NAN, 1.0), PagePreset::Custom);
+    }
+
+    #[test]
+    fn media_presets_follow_preparation_mat_group_for_custom_models() {
+        let catalog = stencilcraft_machine::DeviceRegistry::from_toml(
+            r#"
+            [[machine]]
+            id = "custom-joy"
+            name = "Custom Joy"
+            protocol = "export-only"
+            support = "export-only"
+            preparation_mat_group = "joy"
+
+            [[machine]]
+            id = "custom-joy-xtra"
+            name = "Custom Joy Xtra"
+            protocol = "export-only"
+            support = "export-only"
+            preparation_mat_group = "joy-xtra"
+        "#,
+        )
+        .expect("custom catalog");
+        let joy = catalog.by_id("custom-joy");
+        let xtra = catalog.by_id("custom-joy-xtra");
+        assert!(media_preset_available_for(joy, PagePreset::JoyMat4_5x6_5));
+        assert!(media_preset_available_for(joy, PagePreset::JoyMat4_5x12));
+        assert!(!media_preset_available_for(
+            joy,
+            PagePreset::JoyXtraMat8_5x12
+        ));
+        assert!(media_preset_available_for(
+            xtra,
+            PagePreset::JoyXtraMat8_5x12
+        ));
+        assert!(!media_preset_available_for(xtra, PagePreset::JoyMat4_5x6_5));
+    }
+
+    #[test]
+    fn page_setup_applies_edits_when_machine_omits_matching_media_preset() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        // Design only omits 12x24; clicking Landscape must still swap the board.
+        let mut app = StencilApp::new(None);
+        app.select_machine(crate::machine_catalog::DESIGN_ONLY);
+        app.run_command(Command::DocumentSetBoard {
+            width_mm: 304.8,
+            height_mm: 609.6,
+        });
+        let mut h = Harness::builder()
+            .with_size([520.0, 900.0])
+            .with_context_setup(|ctx| {
+                crate::framework::install_headless(ctx).expect("install runtime");
+            })
+            .build_ui_state(|ui, app: &mut StencilApp| app.page_setup_panel(ui), app);
+        h.run();
+        h.get_by_label("Landscape").click();
+        h.run();
+        assert!(
+            (h.state().engine.doc.board.width_mm - 609.6).abs() < 1e-6
+                && (h.state().engine.doc.board.height_mm - 304.8).abs() < 1e-6,
+            "board was {:?}",
+            h.state().engine.doc.board
+        );
+
+        // Cricut Maker omits 12x12 media preset; "Use cut area as page size" must still apply.
+        let mut app = StencilApp::new(None);
+        app.select_machine("cricut-maker");
+        app.run_command(Command::DocumentSetBoard {
+            width_mm: 304.8,
+            height_mm: 304.8,
+        });
+        let mut h = Harness::builder()
+            .with_size([520.0, 900.0])
+            .with_context_setup(|ctx| {
+                crate::framework::install_headless(ctx).expect("install runtime");
+            })
+            .build_ui_state(|ui, app: &mut StencilApp| app.page_setup_panel(ui), app);
+        h.run();
+        h.get_by_label("Use cut area as page size").click();
+        h.run();
+        let mat = &crate::machine_catalog::preparation_mats("cricut-maker")[0];
+        assert!(
+            (h.state().engine.doc.board.width_mm - mat.width_mm).abs() < 1e-6
+                && (h.state().engine.doc.board.height_mm - mat.length_mm).abs() < 1e-6,
+            "board was {:?}",
+            h.state().engine.doc.board
+        );
     }
 }

@@ -499,6 +499,8 @@ pub struct RecentDoc {
     pub starter: Starter,
     #[serde(default)]
     pub kerf_mm: Option<f64>,
+    #[serde(default)]
+    pub preparation_surface: String,
 }
 
 /// The unit Width and Height show; the document is always millimetres.
@@ -546,7 +548,7 @@ pub enum Orientation {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub title: String,
-    pub preparation_mat: Option<&'static str>,
+    pub preparation_mat: Option<String>,
     pub width_mm: f64,
     pub height_mm: f64,
     pub mat: Mat,
@@ -573,7 +575,8 @@ impl From<&Preset> for Card {
 impl From<&RecentDoc> for Card {
     fn from(r: &RecentDoc) -> Self {
         Card {
-            preparation_mat: None,
+            preparation_mat: (!r.preparation_surface.is_empty())
+                .then(|| r.preparation_surface.clone()),
             title: r.name.clone(),
             width_mm: r.width_mm,
             height_mm: r.height_mm,
@@ -673,13 +676,27 @@ impl Choice {
             mat: self.mat,
             starter: self.starter,
             kerf_mm: Some(self.kerf_mm),
+            preparation_surface: self.preparation_surface.clone(),
         }
     }
 }
 
-/// Puts `doc` first in `recent`, dropping an entry of the same size and mat, keeping `max`.
+/// Puts `doc` first in `recent`, dropping an entry of the same size, mat and preparation surface,
+/// keeping `max`.
 pub fn push_recent(recent: &mut Vec<RecentDoc>, doc: RecentDoc, max: usize) {
-    recent.retain(|r| (r.width_mm, r.height_mm, r.mat) != (doc.width_mm, doc.height_mm, doc.mat));
+    recent.retain(|r| {
+        (
+            r.width_mm,
+            r.height_mm,
+            r.mat,
+            r.preparation_surface.as_str(),
+        ) != (
+            doc.width_mm,
+            doc.height_mm,
+            doc.mat,
+            doc.preparation_surface.as_str(),
+        )
+    });
     recent.insert(0, doc);
     recent.truncate(max);
 }
@@ -783,7 +800,7 @@ impl NewDocState {
                             width_mm: m.width_mm,
                             height_mm: m.length_mm,
                             mat: Mat::None,
-                            preparation_mat: Some(m.name.as_str()),
+                            preparation_mat: Some(m.name.clone()),
                             thumb: Thumb::Blank,
                             kerf_mm: None,
                             starter: Starter::Nothing,
@@ -840,8 +857,11 @@ impl NewDocState {
         self.choice.width_mm = card.width_mm;
         self.choice.height_mm = card.height_mm;
         self.choice.mat = crate::machine_catalog::compatible_mat(self.choice.model, card.mat);
-        if let Some(mat) = card.preparation_mat {
-            self.choice.preparation_surface = mat.to_string();
+        if let Some(mat) = card.preparation_mat.as_deref()
+            && let Some(resolved) =
+                crate::machine_catalog::compatible_prep_surface(self.choice.model, mat)
+        {
+            self.choice.preparation_surface = resolved.to_string();
         } else {
             self.choice.preparation_surface.clear();
         }
@@ -1130,6 +1150,8 @@ impl NewDocState {
         let (mut save, mut delete) = (false, None);
         let choice = &mut self.choice;
         let before = (choice.width_mm, choice.height_mm, choice.mat);
+        let before_prep =
+            crate::machine_catalog::prep_choice(choice.model, &choice.preparation_surface);
         let _ = Text::new("Preset Details")
             .role(TypeRole::Label)
             .shade(Shade::Muted)
@@ -1270,10 +1292,13 @@ impl NewDocState {
                 .shade(Shade::Muted)
                 .show(ui);
         }
-        // Editing a size or mat by hand leaves the card it came from.
-        if (choice.width_mm, choice.height_mm, choice.mat) != before
-            && self.selected.is_some()
-            && !turned
+        // Editing a size, mat or preparation surface by hand leaves the card it came from.
+        let prep_changed =
+            crate::machine_catalog::prep_choice(choice.model, &choice.preparation_surface)
+                != before_prep;
+        if self.selected.is_some()
+            && (prep_changed
+                || ((choice.width_mm, choice.height_mm, choice.mat) != before && !turned))
         {
             self.selected = None;
         }
@@ -1557,6 +1582,7 @@ mod tests {
             mat: Mat::None,
             starter: Starter::Nothing,
             kerf_mm: None,
+            preparation_surface: String::new(),
         };
         for w in [1.0, 2.0, 1.0] {
             push_recent(&mut recent, doc(w), 2);
@@ -1619,5 +1645,95 @@ mod tests {
         assert_eq!(size_line(304.8, 304.8, Units::Inches), "12 × 12 in");
         assert_eq!(size_line(215.9, 279.4, Units::Inches), "8.5 × 11 in");
         assert_eq!(size_line(210.0, 297.0, Units::Millimetres), "210 × 297 mm");
+    }
+
+    #[test]
+    fn saved_preset_restores_compatible_preparation_surface_and_deserializes_legacy() {
+        let legacy: RecentDoc = serde_json::from_str(
+            r#"{"name":"Old","width_mm":200.0,"height_mm":200.0,"mat":"None"}"#,
+        )
+        .expect("legacy preset without preparation_surface");
+        assert!(legacy.preparation_surface.is_empty());
+
+        let mut state = NewDocState::default();
+        state.open(1, 0.0, Mat::None, "cricut-maker");
+        let cards = state.cards(&[]);
+        let mat_24 = cards
+            .iter()
+            .position(|c| c.preparation_mat.as_deref() == Some("12x24"))
+            .expect("12x24 mat card");
+        state.pick(mat_24, &cards[mat_24]);
+        state.choice.name = "Maker 24".into();
+        let saved = state.choice.recent();
+        assert_eq!(saved.preparation_surface, "12x24");
+        state.saved.push(saved);
+
+        // Switch away to 12x12, then restore the saved preset under Recent.
+        state.choice.preparation_surface = "12x12".into();
+        state.tab = 0;
+        let recent_cards = state.cards(&[]);
+        state.pick(0, &recent_cards[0]);
+        assert_eq!(state.choice.preparation_surface, "12x24");
+
+        // Under a model that does not offer 12x24, restoring the preset clears the surface.
+        state.choice.model = "cricut-joy";
+        state.choice.preparation_surface = "4.5x12".into();
+        state.pick(0, &recent_cards[0]);
+        assert!(state.choice.preparation_surface.is_empty());
+    }
+
+    #[test]
+    fn changing_preparation_surface_clears_card_selection_without_resizing_page() {
+        use egui::accesskit::Role;
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let mut app = crate::StencilApp::new(None);
+        app.select_machine("cricut-maker");
+        app.open_new_document(1);
+        let mut h = Harness::builder()
+            .with_size([1200.0, 1000.0])
+            .with_step_dt(0.05)
+            .with_max_steps(40)
+            .with_context_setup(|ctx| {
+                crate::framework::install_headless(ctx).expect("install runtime");
+            })
+            .build_ui_state(|ui, app| app.new_document_dialog(ui), app);
+        h.run();
+
+        h.get_by_role_and_label(Role::Button, "12 × 24 in").click();
+        h.run();
+        assert_eq!(h.state().new_doc.selected, Some(1));
+        assert_eq!(h.state().new_doc.choice.preparation_surface, "12x24");
+        let size_24 = (
+            h.state().new_doc.choice.width_mm,
+            h.state().new_doc.choice.height_mm,
+        );
+
+        h.get_by_role_and_label(Role::ComboBox, "Preparation surface")
+            .click();
+        h.run();
+        h.key_press(egui::Key::Home);
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        assert_eq!(h.state().new_doc.choice.preparation_surface, "12x12");
+        assert_eq!(
+            (
+                h.state().new_doc.choice.width_mm,
+                h.state().new_doc.choice.height_mm
+            ),
+            size_24,
+            "changing the preparation surface must not resize the page automatically"
+        );
+        assert_eq!(
+            h.state().new_doc.selected,
+            None,
+            "changing the preparation surface must clear card selection"
+        );
+
+        h.get_by_role_and_label(Role::Button, "12 × 24 in").click();
+        h.run();
+        assert_eq!(h.state().new_doc.selected, Some(1));
+        assert_eq!(h.state().new_doc.choice.preparation_surface, "12x24");
     }
 }

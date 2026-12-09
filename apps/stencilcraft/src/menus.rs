@@ -1472,10 +1472,15 @@ fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
     let caps = crate::machine_catalog::caps(app.send.model);
     let direct = caps.is_some_and(crate::machine_catalog::direct);
     if !direct {
-        return vec![
+        let mut entries = vec![
             item("Make…", A::ShowSend).shortcut(kbd(CMD, Key::L)).into(),
             item("Page Setup…", A::ShowPanel(P::PageSetup)).into(),
         ];
+        if app.send.busy {
+            entries.push(SEP);
+            entries.push(when("Cancel", A::CancelSend, true));
+        }
+        return entries;
     }
     vec![
         item("Send…", A::ShowSend).shortcut(kbd(CMD, Key::L)).into(),
@@ -1776,5 +1781,22 @@ mod tests {
         assert_eq!(document_tab.shown_label(), "Cut");
 
         crate::i18n::set_current(previous);
+    }
+
+    #[test]
+    fn non_direct_machine_menu_keeps_cancel_only_while_busy() {
+        let mut app = StencilApp::new(None);
+        app.send.model = crate::machine_catalog::DESIGN_ONLY;
+        app.send.busy = false;
+        let mut idle = Vec::new();
+        walk(&machine(&app), &mut idle);
+        assert!(!idle.iter().any(|(_, _, action)| *action == A::CancelSend));
+
+        app.send.busy = true;
+        let mut busy = Vec::new();
+        walk(&machine(&app), &mut busy);
+        assert!(busy.iter().any(|(label, enabled, action)| label == "Cancel"
+            && *enabled
+            && *action == A::CancelSend));
     }
 }

@@ -290,8 +290,11 @@ impl StencilApp {
             self.engine.doc.board.height_mm,
         );
         ui.horizontal(|ui| {
-            let _ = Text::new("Width").role(TypeRole::Label).show(ui);
-            let edit_w = NumberField::new("Width", Bind::given(Some(width)))
+            let width_label = i18n::t("Width");
+            let _ = Text::new(width_label.clone())
+                .role(TypeRole::Label)
+                .show(ui);
+            let edit_w = NumberField::new(width_label, Bind::given(Some(width)))
                 .id_salt("send-matless-width")
                 .range(1.0..=100000.0)
                 .max_decimals(1)
@@ -304,8 +307,11 @@ impl StencilApp {
                 width = v.clamp(1.0, 100000.0);
                 changed_w = true;
             }
-            let _ = Text::new("Length").role(TypeRole::Label).show(ui);
-            let edit_h = NumberField::new("Length", Bind::given(Some(height)))
+            let length_label = i18n::t("Length");
+            let _ = Text::new(length_label.clone())
+                .role(TypeRole::Label)
+                .show(ui);
+            let edit_h = NumberField::new(length_label, Bind::given(Some(height)))
                 .id_salt("send-matless-height")
                 .range(1.0..=100000.0)
                 .max_decimals(1)

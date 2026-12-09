@@ -354,6 +354,11 @@ fn file(app: &StencilApp) -> Vec<MenuEntry<A>> {
             vec![
                 item("Export As SVG…", A::ExportSvg).into(),
                 item(
+                    "Export Artwork SVG…",
+                    A::Export(crate::file_menu::ExportKind::ArtworkSvg),
+                )
+                .into(),
+                item(
                     "Export As PNG…",
                     A::Export(crate::file_menu::ExportKind::Png),
                 )

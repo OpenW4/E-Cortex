@@ -166,6 +166,10 @@ fn document_elements(
                 if let Some(line) = line {
                     style.push_str(&format!("stroke:{line};"));
                 }
+                // A zero width prints as the default hairline, so it inherits the class width.
+                if let Some(mm) = shape.production.stroke_width_mm.filter(|mm| *mm > 0.0) {
+                    attributes.push(artwork_width_attribute(mm));
+                }
                 if !style.is_empty() {
                     attributes.push(SvgAttribute::text("style", style));
                 }
@@ -197,6 +201,96 @@ fn document_elements(
         });
     }
     elements
+}
+
+// The shared writer's numeric attributes round to three decimals. Stroke widths
+// can be smaller; pass the round-trip decimal to its escaped attribute writer.
+fn artwork_width_attribute(mm: f64) -> SvgAttribute {
+    SvgAttribute::text("stroke-width", mm.to_string())
+}
+
+/// The board at actual size with its artwork paths and placed images. Appearance
+/// is independent of the production operation assigned to a path. Hidden shapes, hidden
+/// contours and shapes that belong only to guide operations are left out.
+pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
+    doc.validate().map_err(|e| SvgError::Model(e.to_string()))?;
+    let mut elements: Vec<_> = doc
+        .images
+        .iter()
+        .map(|image| SvgElement::Image {
+            attributes: vec![SvgAttribute::text("preserveAspectRatio", "none")],
+            x: image.x_mm,
+            y: image.y_mm,
+            width: image.width_mm,
+            height: image.height_mm,
+            href: format!("data:image/png;base64,{}", image.png_base64),
+        })
+        .collect();
+    let parents = doc.group_parent_map();
+    let mut guides: BTreeSet<_> = doc
+        .operations
+        .iter()
+        .filter(|op| op.kind.is_guide())
+        .flat_map(|op| op.members.iter().copied())
+        .collect();
+    for op in doc.operations.iter().filter(|op| !op.kind.is_guide()) {
+        for id in &op.members {
+            guides.remove(id);
+        }
+    }
+    let shapes: HashMap<_, _> = doc.shapes().map(|shape| (shape.id, shape)).collect();
+    let layered: BTreeSet<_> = doc
+        .layers
+        .iter()
+        .flat_map(|layer| layer.members.iter().copied())
+        .collect();
+    let visible = doc
+        .layers
+        .iter()
+        .filter(|layer| layer.visible)
+        .flat_map(|layer| &layer.members)
+        .filter_map(|id| shapes.get(id).copied());
+    let unlayered = doc.shapes().filter(|shape| !layered.contains(&shape.id));
+    for shape in visible
+        .chain(unlayered)
+        .filter(|s| !s.hidden && !guides.contains(&s.id))
+    {
+        let production = &shape.production;
+        if production.fill_pattern.is_some() || production.fill_gradient.is_some() {
+            return Err(SvgError::Model(format!(
+                "artwork SVG cannot represent the fill on shape {}",
+                shape.id
+            )));
+        }
+        let paint = |value: Option<&str>, fallback: &str| {
+            value
+                .and_then(|s| craft_svg::color::parse_color(s).ok())
+                .map_or_else(|| fallback.to_owned(), |c| c.to_css())
+        };
+        let attributes = vec![
+            SvgAttribute::text("fill", paint(production.fill_color.as_deref(), "none")),
+            SvgAttribute::text("fill-rule", "evenodd"),
+            SvgAttribute::text("stroke", paint(production.line_color.as_deref(), "#000000")),
+            artwork_width_attribute(production.stroke_width_mm.unwrap_or(0.25)),
+        ];
+        let chain = stencilcraft_doc::canvas::group_chain_in(&parents, GroupChild::Shape(shape.id));
+        append_grouped(
+            &mut elements,
+            &chain,
+            SvgElement::Path {
+                attributes,
+                path: shape.cut_path().into_owned(),
+            },
+        );
+    }
+    let (w, h) = (doc.board.width_mm, doc.board.height_mm);
+    Ok(SvgScene {
+        width_mm: w,
+        height_mm: h,
+        view_box: [0.0, 0.0, w, h],
+        elements,
+    }
+    .write_fixed_view_box())
 }
 
 pub fn export(doc: &Document) -> Result<String, SvgError> {
@@ -332,7 +426,8 @@ pub fn export_tile_preview(
 /// Silhouette's Print & Cut page: the page itself (printed at 100 %) with registration marks
 /// on it (`marks`: `[x, y, width, height]` rectangles in page millimetres) and the design's
 /// fills and line colours. A cut or engrave line with no colour of its own prints only with
-/// `print_cut_lines` (Silhouette's Print Cut Lines), as a thin line; otherwise it is left out.
+/// `print_cut_lines` (Silhouette's Print Cut Lines), as a line of the shape's own width (a
+/// 0.25 mm hairline when it has none or zero); otherwise it is left out.
 pub fn export_print_sheet(
     doc: &Document,
     marks: &[[f64; 4]],
@@ -359,7 +454,10 @@ pub fn export_print_sheet(
     // Paths are filled black by default in SVG: an uncoloured cut line must not print as a
     // solid shape. Inline colours (fills, line colours) win over these rules.
     let lines = if print_cut_lines {
-        ".stencilcraft-cut, .stencilcraft-engrave { fill: none; stroke: #000000; stroke-width: 0.25; }"
+        concat!(
+            ".stencilcraft-cut, .stencilcraft-engrave { fill: none; stroke: #000000; }\n",
+            "g.stencilcraft-cut, g.stencilcraft-engrave { stroke-width: 0.25; }"
+        )
     } else {
         ".stencilcraft-cut, .stencilcraft-engrave { fill: none; stroke: none; }"
     };
@@ -990,6 +1088,68 @@ mod print_tests {
         assert!(!lines.contains("stroke: none"));
     }
 
+    fn square(x: f64) -> BezPath {
+        let mut path = BezPath::new();
+        path.move_to((x, 1.0));
+        path.line_to((x + 4.0, 1.0));
+        path.line_to((x + 4.0, 5.0));
+        path.close_path();
+        path
+    }
+
+    fn operation(id: u64, kind: OperationKind, members: Vec<u64>) -> Operation {
+        Operation {
+            id,
+            name: "op".to_string(),
+            kind,
+            settings: OperationSettings::default(),
+            color: None,
+            visible: true,
+            locked: false,
+            members,
+            icon: None,
+        }
+    }
+
+    #[test]
+    fn artwork_leaves_out_guide_only_shapes_and_hidden_contours() {
+        let mut doc = Document::default();
+        let cut = doc.push_shape(0, square(1.0)).expect("shape").id;
+        let guide = doc.push_shape(0, square(20.0)).expect("shape").id;
+        let mut two = square(40.0);
+        two.move_to((50.0, 1.0));
+        two.line_to((54.0, 1.0));
+        two.line_to((54.0, 5.0));
+        two.close_path();
+        let holed = doc.push_shape(0, two).expect("shape").id;
+        doc.operations.clear();
+        doc.operations
+            .push(operation(1, OperationKind::Cut, vec![cut, holed]));
+        doc.operations
+            .push(operation(2, OperationKind::Guide, vec![guide]));
+        if let Some(shape) = doc.get_shape_mut(holed) {
+            shape.production.hidden_contours = vec![1];
+        }
+        let art = export_artwork(&doc).expect("artwork");
+        assert_eq!(art.matches("<path").count(), 2, "{art}");
+        assert!(!art.contains("M20"), "guide-only shape is left out: {art}");
+        assert!(!art.contains("M50"), "hidden contour is left out: {art}");
+    }
+
+    #[test]
+    fn print_sheet_prints_a_zero_width_line_as_the_default_hairline() {
+        let mut doc = Document::default();
+        let id = doc.push_shape(0, square(1.0)).expect("shape").id;
+        doc.operations.clear();
+        doc.operations
+            .push(operation(1, OperationKind::Cut, vec![id]));
+        if let Some(shape) = doc.get_shape_mut(id) {
+            shape.production.stroke_width_mm = Some(0.0);
+        }
+        let sheet = export_print_sheet(&doc, &[], true).expect("sheet");
+        assert!(!sheet.contains("stroke-width=\"0\""), "{sheet}");
+    }
+
     #[test]
     fn print_and_cut_sheet_prints_fill_and_line_colours() {
         let mut doc = Document::default();
@@ -1014,10 +1174,12 @@ mod print_tests {
         if let Some(shape) = doc.get_shape_mut(id) {
             shape.production.fill_color = Some("#ff0000".into());
             shape.production.line_color = Some("not a colour".into());
+            shape.production.stroke_width_mm = Some(1.125);
         }
         let sheet = export_print_and_cut(&doc).expect("sheet");
         assert!(sheet.contains("fill:#ff0000;fill-rule:evenodd;"), "{sheet}");
         assert!(!sheet.contains("not a colour"));
+        assert!(sheet.contains("stroke-width=\"1.125\""));
         let plain = export(&doc).expect("svg");
         assert!(
             !plain.contains("fill:#ff0000"),

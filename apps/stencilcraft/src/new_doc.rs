@@ -1,5 +1,5 @@
 //! File › New: the New Document dialog. Category tabs (Recent, Cut Mats, Vinyl, Paper &
-//! Card, Print & Cut, Laser) over a grid of preset cards drawn in code, and a Preset Details
+//! Card, Print & Cut, Laser, Stamps) over a grid of preset cards drawn in code, and a Preset Details
 //! column (name, width, height, units, orientation, mat, machine, kerf) with Create and Close.
 //! The layout follows the suite's New Document (craft-ui `NewDocumentDialog`: same card and
 //! width tokens); that dialog's details are raster settings (ppi, colour mode, depth), so this
@@ -30,6 +30,14 @@ pub const MAX_SIDE_MM: f64 = 10_000.0;
 pub const MAX_RECENT: usize = 8;
 /// Saved presets kept.
 pub const MAX_SAVED: usize = 40;
+/// The mark starter uses the desktop cutter registration layout.
+fn mark_starter_available(model: &str) -> bool {
+    model == crate::machine_catalog::DESIGN_ONLY
+        || crate::machine_catalog::caps(model).is_some_and(|c| {
+            c.regmarks && c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+        })
+}
+
 /// Greatest kerf the dialog sets, millimetres (the options bar's range).
 const MAX_KERF_MM: f64 = 2.0;
 
@@ -191,6 +199,8 @@ pub struct Category {
 
 /// Built-in tabs after Recent. Mat sizes are the machine crate's `Mat` extents; the project
 /// kinds follow the starters in docs/observations/silhouette-studio.md (our own names and sizes).
+/// Stamp blank sizes come from Silhouette's public blank-size table:
+/// https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-
 pub const CATEGORIES: &[Category] = &[
     Category {
         id: "mats",
@@ -365,6 +375,96 @@ pub const CATEGORIES: &[Category] = &[
             laser("laser-a4", "Engraved Plaque A4", 297.0, 210.0, 0.10),
         ],
     },
+    Category {
+        id: "stamps",
+        title: "Stamps",
+        presets: &[
+            mm(
+                "stamp-15x15",
+                "15 × 15 mm",
+                15.0,
+                15.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-30x15",
+                "30 × 15 mm",
+                30.0,
+                15.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-60x15",
+                "60 × 15 mm",
+                60.0,
+                15.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-30x30",
+                "30 × 30 mm",
+                30.0,
+                30.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-60x30",
+                "60 × 30 mm",
+                60.0,
+                30.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-45x45",
+                "45 × 45 mm",
+                45.0,
+                45.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-90x45",
+                "90 × 45 mm",
+                90.0,
+                45.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+        ],
+    },
+];
+
+/// Portable stock sizes, independent of a carrier mat or a machine's travel.
+const STOCK: &[Preset] = &[
+    mm(
+        "stock-a4",
+        "A4 sheet",
+        210.0,
+        297.0,
+        Mat::None,
+        Thumb::Blank,
+    ),
+    mm(
+        "stock-a3",
+        "A3 sheet",
+        297.0,
+        420.0,
+        Mat::None,
+        Thumb::Blank,
+    ),
+    mm(
+        "stock-square",
+        "Square sheet",
+        300.0,
+        300.0,
+        Mat::None,
+        Thumb::Blank,
+    ),
 ];
 
 /// Recent's fallback cards when nothing has been created yet.
@@ -399,6 +499,8 @@ pub struct RecentDoc {
     pub starter: Starter,
     #[serde(default)]
     pub kerf_mm: Option<f64>,
+    #[serde(default)]
+    pub preparation_surface: String,
 }
 
 /// The unit Width and Height show; the document is always millimetres.
@@ -446,6 +548,7 @@ pub enum Orientation {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub title: String,
+    pub preparation_mat: Option<String>,
     pub width_mm: f64,
     pub height_mm: f64,
     pub mat: Mat,
@@ -457,6 +560,7 @@ pub struct Card {
 impl From<&Preset> for Card {
     fn from(p: &Preset) -> Self {
         Card {
+            preparation_mat: None,
             title: crate::i18n::t(p.name),
             width_mm: p.width_mm,
             height_mm: p.height_mm,
@@ -471,6 +575,8 @@ impl From<&Preset> for Card {
 impl From<&RecentDoc> for Card {
     fn from(r: &RecentDoc) -> Self {
         Card {
+            preparation_mat: (!r.preparation_surface.is_empty())
+                .then(|| r.preparation_surface.clone()),
             title: r.name.clone(),
             width_mm: r.width_mm,
             height_mm: r.height_mm,
@@ -496,7 +602,8 @@ pub struct Choice {
     pub height_mm: f64,
     pub units: Units,
     pub mat: Mat,
-    pub model: Model,
+    pub model: &'static str,
+    pub preparation_surface: String,
     pub kerf_mm: f64,
     pub starter: Starter,
 }
@@ -509,7 +616,8 @@ impl Default for Choice {
             height_mm: 150.0,
             units: Units::Millimetres,
             mat: Mat::CameoPro24x24,
-            model: Model::Cameo4Pro,
+            model: Model::Cameo4Pro.id(),
+            preparation_surface: String::new(),
             kerf_mm: 0.0,
             starter: Starter::Nothing,
         }
@@ -568,13 +676,27 @@ impl Choice {
             mat: self.mat,
             starter: self.starter,
             kerf_mm: Some(self.kerf_mm),
+            preparation_surface: self.preparation_surface.clone(),
         }
     }
 }
 
-/// Puts `doc` first in `recent`, dropping an entry of the same size and mat, keeping `max`.
+/// Puts `doc` first in `recent`, dropping an entry of the same size, mat and preparation surface,
+/// keeping `max`.
 pub fn push_recent(recent: &mut Vec<RecentDoc>, doc: RecentDoc, max: usize) {
-    recent.retain(|r| (r.width_mm, r.height_mm, r.mat) != (doc.width_mm, doc.height_mm, doc.mat));
+    recent.retain(|r| {
+        (
+            r.width_mm,
+            r.height_mm,
+            r.mat,
+            r.preparation_surface.as_str(),
+        ) != (
+            doc.width_mm,
+            doc.height_mm,
+            doc.mat,
+            doc.preparation_surface.as_str(),
+        )
+    });
     recent.insert(0, doc);
     recent.truncate(max);
 }
@@ -648,7 +770,7 @@ pub struct NewDocState {
 
 impl NewDocState {
     /// Opens on `tab` with the current kerf, machine and mat.
-    pub fn open(&mut self, tab: usize, kerf_mm: f64, mat: Mat, model: Model) {
+    pub fn open(&mut self, tab: usize, kerf_mm: f64, mat: Mat, model: &'static str) {
         self.open = true;
         self.tab = tab.min(CATEGORIES.len());
         self.selected = None;
@@ -657,13 +779,49 @@ impl NewDocState {
         } else {
             0.0
         };
-        self.choice.mat = mat;
+        self.choice.mat = crate::machine_catalog::compatible_mat(model, mat);
         self.choice.model = model;
     }
 
     /// The open tab's cards. Recent lists remembered sizes (the valid ones), then the defaults.
     pub fn cards(&self, recent: &[RecentDoc]) -> Vec<Card> {
         if let Some(category) = self.tab.checked_sub(1).and_then(|i| CATEGORIES.get(i)) {
+            if category.id == "mats" {
+                let mats = crate::machine_catalog::preparation_mats(self.choice.model);
+                if !mats.is_empty() {
+                    return mats
+                        .iter()
+                        .map(|m| Card {
+                            title: size_line(
+                                m.nominal_width_mm,
+                                m.nominal_length_mm,
+                                Units::Inches,
+                            ),
+                            width_mm: m.width_mm,
+                            height_mm: m.length_mm,
+                            mat: Mat::None,
+                            preparation_mat: Some(m.name.clone()),
+                            thumb: Thumb::Blank,
+                            kerf_mm: None,
+                            starter: Starter::Nothing,
+                        })
+                        .collect();
+                }
+                if !crate::machine_catalog::has_mats(self.choice.model) {
+                    return STOCK.iter().map(Card::from).collect();
+                }
+                return category
+                    .presets
+                    .iter()
+                    .filter(|preset| {
+                        crate::mat_supported(
+                            crate::machine_catalog::caps(self.choice.model),
+                            preset.mat,
+                        )
+                    })
+                    .map(Card::from)
+                    .collect();
+            }
             return category.presets.iter().map(Card::from).collect();
         }
         let ok = |r: &&RecentDoc| Choice::side_ok(r.width_mm) && Choice::side_ok(r.height_mm);
@@ -673,7 +831,23 @@ impl NewDocState {
             kerf_mm: None,
             ..Card::from(r)
         }));
-        cards.extend(RECENT_DEFAULTS.iter().map(Card::from));
+        let defaults = if crate::machine_catalog::has_mats(self.choice.model) {
+            RECENT_DEFAULTS
+        } else {
+            STOCK
+        };
+        cards.extend(
+            defaults
+                .iter()
+                .filter(|p| {
+                    !matches!(p.thumb, Thumb::Mat)
+                        || crate::mat_supported(
+                            crate::machine_catalog::caps(self.choice.model),
+                            p.mat,
+                        )
+                })
+                .map(Card::from),
+        );
         cards
     }
 
@@ -682,7 +856,15 @@ impl NewDocState {
         self.selected = Some(index);
         self.choice.width_mm = card.width_mm;
         self.choice.height_mm = card.height_mm;
-        self.choice.mat = card.mat;
+        self.choice.mat = crate::machine_catalog::compatible_mat(self.choice.model, card.mat);
+        if let Some(mat) = card.preparation_mat.as_deref()
+            && let Some(resolved) =
+                crate::machine_catalog::compatible_prep_surface(self.choice.model, mat)
+        {
+            self.choice.preparation_surface = resolved.to_string();
+        } else {
+            self.choice.preparation_surface.clear();
+        }
         self.choice.starter = card.starter;
         if let Some(kerf) = card.kerf_mm.filter(|k| k.is_finite()) {
             self.choice.kerf_mm = kerf.clamp(0.0, MAX_KERF_MM);
@@ -716,6 +898,22 @@ impl NewDocState {
     }
 
     fn body(&mut self, ui: &mut Ui, recent: &[RecentDoc]) {
+        let previous = self.choice.model;
+        caption(ui, "Machine");
+        let model_entries = crate::machine_catalog::entries();
+        let _ = Select::new(
+            "Machine",
+            Bind::bound(&mut self.choice.model),
+            &model_entries,
+        )
+        .id_salt("new-document-machine")
+        .show(ui);
+        if previous != self.choice.model {
+            self.choice.mat =
+                crate::machine_catalog::compatible_mat(self.choice.model, self.choice.mat);
+            self.choice.preparation_surface.clear();
+            self.selected = None;
+        }
         let nd = &ND;
         let row = GAP_ROW;
         let grid_width = nd.card_columns as f32 * nd.card[0]
@@ -743,8 +941,26 @@ impl NewDocState {
     /// The category tabs. The old `Interactive` roving stop is gone at the pin, so each tab is
     /// a plain focusable egui response (Tab moves between them; no arrow-key roving).
     fn tab_strip(&mut self, ui: &mut Ui) {
+        let hidden_tab = CATEGORIES
+            .iter()
+            .position(|c| c.id == "print-cut")
+            .map(|i| i + 1)
+            .filter(|_| !mark_starter_available(self.choice.model));
+        if hidden_tab == Some(self.tab) {
+            self.tab = 0;
+            self.selected = None;
+        }
         let titles: Vec<&str> = std::iter::once("Recent")
-            .chain(CATEGORIES.iter().map(|c| c.title))
+            .chain(CATEGORIES.iter().map(|c| {
+                if c.id == "mats"
+                    && !crate::machine_catalog::has_mats(self.choice.model)
+                    && crate::machine_catalog::preparation_mats(self.choice.model).is_empty()
+                {
+                    "Stock sizes"
+                } else {
+                    c.title
+                }
+            }))
             .collect();
         let ids: Vec<Id> = (0..titles.len())
             .map(|i| ui.scope_id().with(("new-document-tab", i)))
@@ -754,6 +970,9 @@ impl NewDocState {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = GAP_SECTION;
             for (i, (title, id)) in titles.iter().zip(&ids).enumerate() {
+                if hidden_tab == Some(i) {
+                    continue;
+                }
                 let on = i == self.tab;
                 let color = if on {
                     ui.visuals().text_color()
@@ -931,6 +1150,8 @@ impl NewDocState {
         let (mut save, mut delete) = (false, None);
         let choice = &mut self.choice;
         let before = (choice.width_mm, choice.height_mm, choice.mat);
+        let before_prep =
+            crate::machine_catalog::prep_choice(choice.model, &choice.preparation_surface);
         let _ = Text::new("Preset Details")
             .role(TypeRole::Label)
             .shade(Shade::Muted)
@@ -991,27 +1212,32 @@ impl NewDocState {
             choice.set_orientation(orientation);
         }
 
-        caption(ui, "Cutting Mat");
-        let mat_entries: Vec<_> = crate::MAT_CHOICES
-            .iter()
-            .map(|(mat, label)| Entry::new(*mat, *label))
-            .collect();
-        let _ = Select::new("Cutting Mat", Bind::bound(&mut choice.mat), &mat_entries)
-            .id_salt("new-document-mat")
-            .show(ui);
+        choice.mat = crate::machine_catalog::compatible_mat(choice.model, choice.mat);
+        if crate::machine_catalog::has_mats(choice.model) {
+            caption(ui, "Cutting Mat");
+            let mat_entries = crate::machine_catalog::mat_entries(choice.model);
+            let _ = Select::new("Cutting Mat", Bind::bound(&mut choice.mat), &mat_entries)
+                .id_salt("new-document-mat")
+                .show(ui);
+        }
 
-        caption(ui, "Machine");
-        let model_entries: Vec<_> = crate::MODEL_CHOICES
-            .iter()
-            .map(|(model, label)| Entry::new(*model, *label))
-            .collect();
-        let _ = Select::new("Machine", Bind::bound(&mut choice.model), &model_entries)
-            .id_salt("new-document-machine")
-            .show(ui);
-
+        if let Some((w, h)) = crate::machine_catalog::prep_controls(
+            ui,
+            choice.model,
+            &mut choice.preparation_surface,
+            (choice.width_mm, choice.height_mm),
+        ) {
+            choice.width_mm = w;
+            choice.height_mm = h;
+        }
         caption(ui, "Starts with");
+        let print_marks = mark_starter_available(choice.model);
+        if !print_marks && choice.starter == Starter::PrintMarks {
+            choice.starter = Starter::Nothing;
+        }
         let starter_entries: Vec<_> = STARTERS
             .iter()
+            .filter(|(starter, _)| *starter != Starter::PrintMarks || print_marks)
             .map(|(starter, label)| Entry::new(*starter, *label))
             .collect();
         let _ = Select::new(
@@ -1066,10 +1292,13 @@ impl NewDocState {
                 .shade(Shade::Muted)
                 .show(ui);
         }
-        // Editing a size or mat by hand leaves the card it came from.
-        if (choice.width_mm, choice.height_mm, choice.mat) != before
-            && self.selected.is_some()
-            && !turned
+        // Editing a size, mat or preparation surface by hand leaves the card it came from.
+        let prep_changed =
+            crate::machine_catalog::prep_choice(choice.model, &choice.preparation_surface)
+                != before_prep;
+        if self.selected.is_some()
+            && (prep_changed
+                || ((choice.width_mm, choice.height_mm, choice.mat) != before && !turned))
         {
             self.selected = None;
         }
@@ -1267,7 +1496,7 @@ mod tests {
     fn picking_a_card_fills_details_and_keeps_the_name() {
         let mut state = NewDocState::default();
         state.choice.name = "Poster".into();
-        state.open(5, 0.0, Mat::None, Model::Cameo4);
+        state.open(5, 0.0, Mat::None, Model::Cameo4.id());
         let cards = state.cards(&[]);
         let card = cards.first().unwrap();
         state.pick(0, card);
@@ -1275,7 +1504,7 @@ mod tests {
         assert_eq!(state.choice.name, "Poster");
         assert_eq!(state.choice.width_mm, card.width_mm);
         assert_eq!(state.choice.kerf_mm, 0.15);
-        assert_eq!(state.choice.model, Model::Cameo4);
+        assert_eq!(state.choice.model, Model::Cameo4.id());
     }
 
     #[test]
@@ -1353,6 +1582,7 @@ mod tests {
             mat: Mat::None,
             starter: Starter::Nothing,
             kerf_mm: None,
+            preparation_surface: String::new(),
         };
         for w in [1.0, 2.0, 1.0] {
             push_recent(&mut recent, doc(w), 2);
@@ -1415,5 +1645,95 @@ mod tests {
         assert_eq!(size_line(304.8, 304.8, Units::Inches), "12 × 12 in");
         assert_eq!(size_line(215.9, 279.4, Units::Inches), "8.5 × 11 in");
         assert_eq!(size_line(210.0, 297.0, Units::Millimetres), "210 × 297 mm");
+    }
+
+    #[test]
+    fn saved_preset_restores_compatible_preparation_surface_and_deserializes_legacy() {
+        let legacy: RecentDoc = serde_json::from_str(
+            r#"{"name":"Old","width_mm":200.0,"height_mm":200.0,"mat":"None"}"#,
+        )
+        .expect("legacy preset without preparation_surface");
+        assert!(legacy.preparation_surface.is_empty());
+
+        let mut state = NewDocState::default();
+        state.open(1, 0.0, Mat::None, "cricut-maker");
+        let cards = state.cards(&[]);
+        let mat_24 = cards
+            .iter()
+            .position(|c| c.preparation_mat.as_deref() == Some("12x24"))
+            .expect("12x24 mat card");
+        state.pick(mat_24, &cards[mat_24]);
+        state.choice.name = "Maker 24".into();
+        let saved = state.choice.recent();
+        assert_eq!(saved.preparation_surface, "12x24");
+        state.saved.push(saved);
+
+        // Switch away to 12x12, then restore the saved preset under Recent.
+        state.choice.preparation_surface = "12x12".into();
+        state.tab = 0;
+        let recent_cards = state.cards(&[]);
+        state.pick(0, &recent_cards[0]);
+        assert_eq!(state.choice.preparation_surface, "12x24");
+
+        // Under a model that does not offer 12x24, restoring the preset clears the surface.
+        state.choice.model = "cricut-joy";
+        state.choice.preparation_surface = "4.5x12".into();
+        state.pick(0, &recent_cards[0]);
+        assert!(state.choice.preparation_surface.is_empty());
+    }
+
+    #[test]
+    fn changing_preparation_surface_clears_card_selection_without_resizing_page() {
+        use egui::accesskit::Role;
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let mut app = crate::StencilApp::new(None);
+        app.select_machine("cricut-maker");
+        app.open_new_document(1);
+        let mut h = Harness::builder()
+            .with_size([1200.0, 1000.0])
+            .with_step_dt(0.05)
+            .with_max_steps(40)
+            .with_context_setup(|ctx| {
+                crate::framework::install_headless(ctx).expect("install runtime");
+            })
+            .build_ui_state(|ui, app| app.new_document_dialog(ui), app);
+        h.run();
+
+        h.get_by_role_and_label(Role::Button, "12 × 24 in").click();
+        h.run();
+        assert_eq!(h.state().new_doc.selected, Some(1));
+        assert_eq!(h.state().new_doc.choice.preparation_surface, "12x24");
+        let size_24 = (
+            h.state().new_doc.choice.width_mm,
+            h.state().new_doc.choice.height_mm,
+        );
+
+        h.get_by_role_and_label(Role::ComboBox, "Preparation surface")
+            .click();
+        h.run();
+        h.key_press(egui::Key::Home);
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        assert_eq!(h.state().new_doc.choice.preparation_surface, "12x12");
+        assert_eq!(
+            (
+                h.state().new_doc.choice.width_mm,
+                h.state().new_doc.choice.height_mm
+            ),
+            size_24,
+            "changing the preparation surface must not resize the page automatically"
+        );
+        assert_eq!(
+            h.state().new_doc.selected,
+            None,
+            "changing the preparation surface must clear card selection"
+        );
+
+        h.get_by_role_and_label(Role::Button, "12 × 24 in").click();
+        h.run();
+        assert_eq!(h.state().new_doc.selected, Some(1));
+        assert_eq!(h.state().new_doc.choice.preparation_surface, "12x24");
     }
 }

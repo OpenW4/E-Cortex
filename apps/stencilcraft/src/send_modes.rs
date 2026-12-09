@@ -12,6 +12,7 @@ use craft_ui::pickers::Select;
 use craft_ui::text::TextField;
 use eframe::egui;
 use stencilcraft_doc::Document;
+use stencilcraft_machine::MakeConnection;
 
 use crate::StencilApp;
 
@@ -290,7 +291,10 @@ impl StencilApp {
         &self,
         jobs: Vec<(Document, stencilcraft_engine::HardwareCommand)>,
     ) -> Vec<(Document, stencilcraft_engine::HardwareCommand)> {
-        if !self.send.all_cutters || self.send.connection_mode != 0 || self.send.devices.len() < 2 {
+        if !self.send.all_cutters
+            || self.send.connection_mode != MakeConnection::Usb
+            || self.send.devices.len() < 2
+        {
             return jobs;
         }
         let mut out = Vec::new();

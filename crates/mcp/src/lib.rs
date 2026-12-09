@@ -245,8 +245,18 @@ impl Session {
             }
             "export.svg" => {
                 let path = str_param(params, "path")?;
-                let text = stencilcraft_import::write_document(&self.engine.doc, "svg", 300.0)
-                    .map_err(|e| ProtocolError::Bad(e.to_string()))?;
+                let text = match params.get("artwork") {
+                    Some(serde_json::Value::Bool(true)) => {
+                        stencilcraft_svg::export_artwork(&self.engine.doc)
+                            .map(String::into_bytes)
+                            .map_err(|e| ProtocolError::Bad(e.to_string()))?
+                    }
+                    Some(serde_json::Value::Bool(false)) | None => {
+                        stencilcraft_import::write_document(&self.engine.doc, "svg", 300.0)
+                            .map_err(|e| ProtocolError::Bad(e.to_string()))?
+                    }
+                    _ => return Err(ProtocolError::Bad("artwork must be a boolean".into())),
+                };
                 std::fs::write(&path, text)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path }))
@@ -631,7 +641,7 @@ fn engine_tool_schema(command: &str) -> (serde_json::Value, serde_json::Value) {
             json!({"id": {"type": "integer"}, "x": number, "y": number, "width": number, "height": number}),
             json!(["id", "x", "y", "width", "height"]),
         ),
-        "image.remove" => (json!({"id": {"type": "integer"}}), json!(["id"])),
+        "image.fit-board" | "image.remove" => (json!({"id": {"type": "integer"}}), json!(["id"])),
         "text.add" | "text.edit" => {
             let string = json!({"type": "string"});
             let boolean = json!({"type": "boolean"});
@@ -838,6 +848,10 @@ fn engine_tool_schema(command: &str) -> (serde_json::Value, serde_json::Value) {
             }),
             json!(["ids"]),
         ),
+        "shapes.set-stroke-width" => (
+            json!({"ids": ids, "width_mm": {"type": ["number", "null"], "minimum": 0, "maximum": stencilcraft_doc::canvas::MAX_STROKE_MM}}),
+            json!(["ids", "width_mm"]),
+        ),
         "shapes.move-to-mat" => (
             json!({"ids": ids, "mat": {"type": ["integer", "null"]}}),
             json!(["ids", "mat"]),
@@ -879,6 +893,8 @@ fn mats_schema() -> serde_json::Value {
         "copies": {"type": "integer", "minimum": 1, "maximum": 100},
         "spacing_mm": number,
         "nest": {"type": "boolean"},
+        "algorithm": {"type": "string", "enum": ["bounding-box", "voxel"], "description": "Packer when nesting: bounding-box (default) or voxel (contour-aware; needs nest; falls back to bounding-box)"},
+        "voxel_mm": {"type": "number", "minimum": 0.1, "maximum": 10, "description": "Voxel cell size in mm, for algorithm voxel (default 1)"},
         "rotation_step_deg": number,
         "mirror_on": ints,
         "mirror_off": ints,
@@ -971,7 +987,7 @@ const ENGINE_TOOLS: &[(&str, &str, &str)] = &[
     (
         "shapes_nest",
         "shapes.nest",
-        "Nesting: pack the shapes onto the page as tightly as they go. Args: ids, spacing_mm, rotation_step_deg (0 = upright).",
+        "Nesting: pack the shapes onto the page as tightly as they go. Args: ids, spacing_mm, rotation_step_deg (0 = upright), algorithm (bounding-box or voxel), voxel_mm (0.1–10, used by voxel).",
     ),
     (
         "shapes_detach_lines",
@@ -1132,6 +1148,11 @@ const ENGINE_TOOLS: &[(&str, &str, &str)] = &[
         "image_remove_background",
         "image.remove-background",
         "Make a placed image's background transparent: flood fill from the border through colours within tolerance (0-100 %) of the border's dominant colour.",
+    ),
+    (
+        "image_fit_board",
+        "image.fit-board",
+        "Centre a placed image on the main board and scale it proportionally to fit. Args: id.",
     ),
     (
         "image_set_bounds",
@@ -1441,6 +1462,11 @@ const ENGINE_TOOLS: &[(&str, &str, &str)] = &[
         "Set operation, line/fill colour, material or send tool assignment of shapes; clear resets fields. Args: ids, operation?, line_color?, fill_color?, material?, send?, clear?.",
     ),
     (
+        "shapes_set_stroke_width",
+        "shapes.set-stroke-width",
+        "Set the visual stroke width of paths in millimetres. Use null to restore the default hairline.",
+    ),
+    (
         "shapes_move_to_mat",
         "shapes.move-to-mat",
         "Put pieces on a given mat index (null: automatic). Args: ids, mat.",
@@ -1453,7 +1479,7 @@ const ENGINE_TOOLS: &[(&str, &str, &str)] = &[
     (
         "production_mats",
         "production.mats",
-        "Lay pieces onto mats by material/colour/operation: copies, spacing, nesting with rotation steps, mirror per mat, mat-free.",
+        "Lay pieces onto mats by material/colour/operation: copies, spacing, nesting with rotation steps (bounding-box or contour-aware voxel), mirror per mat, mat-free. Each mat reports the algorithm that placed it (voxel falls back to bounding-box; null for the column layout).",
     ),
     (
         "production_job",
@@ -1498,8 +1524,8 @@ fn mcp_tools() -> Vec<serde_json::Value> {
         ),
         (
             "export_svg",
-            "Export the current document as SVG.",
-            json!({"path": path}),
+            "Export production SVG, or set artwork to true for a page with visual path styles.",
+            json!({"path": path, "artwork": {"type": "boolean"}}),
             json!(["path"]),
         ),
         (
@@ -2342,6 +2368,38 @@ mod tests {
         assert!(r.contains("\"ok\":true"), "{r}");
         let svg = std::fs::read_to_string(&out).unwrap();
         assert!(svg.contains("stencilcraft-cut"));
+        let id = session.engine.doc.shapes().next().unwrap().id;
+        let edit = serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "shapes_set_stroke_width", "arguments": {"ids": [id], "width_mm": 3.25}}});
+        let reply = session
+            .handle_stdio_line(&edit.to_string())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            session
+                .engine
+                .doc
+                .get_shape(id)
+                .unwrap()
+                .production
+                .stroke_width_mm,
+            Some(3.25),
+            "{reply}"
+        );
+        for artwork in [false, true] {
+            let request = serde_json::json!({"jsonrpc":"2.0", "id": 4, "method": "tools/call",
+                "params": {"name":"export_svg", "arguments":{"path": out, "artwork": artwork}}});
+            let reply = session
+                .handle_stdio_line(&request.to_string())
+                .unwrap()
+                .unwrap();
+            let result = std::fs::read_to_string(&out).unwrap();
+            if artwork {
+                assert!(result.contains("stroke-width=\"3.25\""), "{reply}");
+            } else {
+                assert_eq!(result, svg, "{reply}");
+            }
+        }
     }
 
     #[test]

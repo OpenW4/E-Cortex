@@ -17,6 +17,7 @@ mod path_edit;
 mod production;
 pub mod text;
 pub use production::{ProductionCommand, ProductionEffect, ProductionField, StickerCut};
+pub use stencilcraft_layout::NestAlgorithm;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -294,6 +295,10 @@ pub enum Command {
     #[serde(rename = "image.remove")]
     ImageRemove { id: u64 },
 
+    /// Centre a placed image on the main board at the largest size that fits its pixel aspect ratio.
+    #[serde(rename = "image.fit-board")]
+    ImageFitBoard { id: u64 },
+
     /// Move/resize a placed image, millimetres.
     #[serde(rename = "image.set-bounds")]
     ImageSetBounds {
@@ -481,7 +486,10 @@ pub enum Command {
     ShapesDetachLines { ids: Vec<u64>, width_mm: f64 },
     /// Nesting (Silhouette's Nesting panel): pack the selected shapes onto the page as
     /// tightly as they go, `spacing_mm` apart, turning them in `rotation_step_deg` steps (0 keeps
-    /// them upright). One undo step; an error when they do not fit on the page.
+    /// them upright). `algorithm` is `bounding-box` (default) or `voxel`; voxel packs rasterised
+    /// shapes on a `voxel_mm` cell (0.1–10) so concave pieces can use the gaps, and falls back to
+    /// bounding boxes when it cannot place every piece. One undo step; an error when they do not
+    /// fit on the page.
     #[serde(rename = "shapes.nest")]
     ShapesNest {
         ids: Vec<u64>,
@@ -489,6 +497,10 @@ pub enum Command {
         spacing_mm: f64,
         #[serde(default)]
         rotation_step_deg: f64,
+        #[serde(default)]
+        algorithm: NestAlgorithm,
+        #[serde(default = "default_voxel_mm")]
+        voxel_mm: f64,
     },
     /// Cut the shapes along the straight line `from` → `to` (Silhouette's Knife). `solid`
     /// separates closed shapes into closed pieces with `gap_mm` between them; `outline` splits
@@ -627,6 +639,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_voxel_mm() -> f64 {
+    1.0
+}
+
 fn cut_style() -> CutStyle {
     CutStyle::Cut
 }
@@ -757,6 +773,12 @@ pub enum Effect {
     /// Shapes whose paths or flags changed in place.
     ShapesEdited {
         ids: Vec<u64>,
+    },
+    /// Shapes were nested; `algorithm` is the packer that actually placed them (voxel can
+    /// fall back to bounding boxes).
+    ShapesNested {
+        ids: Vec<u64>,
+        algorithm: NestAlgorithm,
     },
     /// A query's matching shape ids, in document order.
     Selection {
@@ -982,6 +1004,7 @@ impl Engine {
                 | Command::LayerRemove { .. }
                 | Command::ImagePlace { .. }
                 | Command::ImageRemove { .. }
+                | Command::ImageFitBoard { .. }
                 | Command::ImageSetBounds { .. }
                 | Command::ImageTrace { .. }
                 | Command::ImageTraceColours { .. }
@@ -1694,6 +1717,24 @@ impl Engine {
                 }
                 Ok(Effect::ImageRemoved { id })
             }
+            Command::ImageFitBoard { id } => {
+                let board = &self.doc.board;
+                let image = self
+                    .doc
+                    .images
+                    .iter_mut()
+                    .find(|image| image.id == id)
+                    .ok_or_else(|| no_image("image.fit-board", id))?;
+                let w = f64::from(image.width_px);
+                let h = f64::from(image.height_px);
+                let scale = (board.width_mm / w).min(board.height_mm / h);
+                image.width_mm = w * scale;
+                image.height_mm = h * scale;
+                image.x_mm = (board.width_mm - image.width_mm) / 2.0;
+                image.y_mm = (board.height_mm - image.height_mm) / 2.0;
+                self.doc.validate().map_err(invalid("image.fit-board"))?;
+                Ok(Effect::ImageChanged { id })
+            }
             Command::ImageSetBounds {
                 id,
                 x,
@@ -2019,25 +2060,33 @@ impl Engine {
                 ids,
                 spacing_mm,
                 rotation_step_deg,
+                algorithm,
+                voxel_mm,
             } => {
                 const NAME: &str = "shapes.nest";
                 let ids = unique_ids(&ids, NAME)?;
                 let page =
                     kurbo::Rect::new(0.0, 0.0, self.doc.board.width_mm, self.doc.board.height_mm);
-                let moves = stencilcraft_layout::nest_on_page(
+                let outcome = stencilcraft_layout::nest_on_page(
                     &self.doc,
                     &ids,
                     page,
                     spacing_mm,
                     rotation_step_deg,
+                    algorithm,
+                    voxel_mm,
                 )
                 .map_err(|e| EngineError::Invalid(format!("{NAME}: {e}")))?;
+                let algorithm = outcome.algorithm;
                 let mut moved = Vec::new();
-                for (shape_ids, map) in moves {
+                for (shape_ids, map) in outcome.moves {
                     self.vector_transform(&shape_ids, map, NAME)?;
                     moved.extend(shape_ids);
                 }
-                Ok(Effect::ShapesEdited { ids: moved })
+                Ok(Effect::ShapesNested {
+                    ids: moved,
+                    algorithm,
+                })
             }
             Command::ShapesSetLocked { ids, locked } => {
                 self.set_flags(&ids, "shapes.set-locked", |shape| shape.locked = locked)
@@ -3344,6 +3393,7 @@ impl Engine {
         for (shape, &id) in source.shapes.iter().zip(&ids) {
             if let Some(copy) = self.doc.get_shape_mut(id) {
                 // Preserve artwork paint, not arbitrary source device settings.
+                copy.production.stroke_width_mm = shape.production.stroke_width_mm;
                 copy.production.line_color = shape.production.line_color.clone();
                 copy.production.fill_color = shape.production.fill_color.clone();
             }
@@ -4290,6 +4340,8 @@ mod tests {
                 ids: ids.clone(),
                 spacing_mm: 2.0,
                 rotation_step_deg: 0.0,
+                algorithm: NestAlgorithm::Voxel,
+                voxel_mm: 1.0,
             })
             .unwrap();
         let (w, h) = (engine.doc.board.width_mm, engine.doc.board.height_mm);
@@ -6229,6 +6281,32 @@ mod tests {
         assert_eq!(engine.redo_labels(), vec![labels[1].clone()]);
         assert!(engine.redo());
         assert_eq!(engine.undo_labels(), labels);
+    }
+
+    #[test]
+    fn fit_image_to_board_centres_without_distortion_and_undo_restores_placement() {
+        let mut engine = Engine::default();
+        for (w, h) in [(20, 2), (2, 20)] {
+            let pixels = craft_raster_codecs::common::Pixels::new(w, h);
+            let image = stencilcraft_raster::place(&pixels, "photo", 300.0).unwrap();
+            let Effect::ImageAdded { id } = engine.run(Command::ImagePlace { image }).unwrap()
+            else {
+                panic!("expected ImageAdded");
+            };
+            let original = engine.doc.images.clone();
+            engine.run(Command::ImageFitBoard { id }).unwrap();
+            let fitted = engine.doc.images.last().unwrap();
+            let board = &engine.doc.board;
+            assert!(
+                (fitted.width_mm / fitted.height_mm - f64::from(w) / f64::from(h)).abs() < 1e-9
+            );
+            assert!((2.0 * fitted.x_mm + fitted.width_mm - board.width_mm).abs() < 1e-9);
+            assert!((2.0 * fitted.y_mm + fitted.height_mm - board.height_mm).abs() < 1e-9);
+            assert!(fitted.x_mm >= -1e-9 && fitted.y_mm >= -1e-9);
+            assert!(fitted.x_mm.abs().min(fitted.y_mm.abs()) < 1e-9);
+            assert!(engine.undo());
+            assert_eq!(engine.doc.images, original);
+        }
     }
 
     #[test]

@@ -131,6 +131,7 @@ impl StencilApp {
             last_board: self.last_board,
         };
         self.set_selection([]);
+        self.selected_image = None;
         // The operation selection went into the slot with the rest of the tab state.
         self.op_selection = Selection::default();
         slot

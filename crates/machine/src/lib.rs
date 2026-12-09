@@ -33,7 +33,9 @@ pub mod protocol;
 mod registry;
 pub mod transport;
 
-pub use capabilities::{Capabilities, Dialect, ProtocolId, Range, Support};
+pub use capabilities::{
+    Capabilities, Dialect, MakeConnection, MakeExport, ProtocolId, Range, StockSurface, Support,
+};
 pub use driver::{MachineDriver, dry_run};
 pub use job::{
     BBoxMm, CutJob, CutOrder, LayerPaths, LayerSettings, MAX_BLADE_DIAMETER_MM,
@@ -791,6 +793,21 @@ pub fn encode_cut(
     let Some(caps) = model.caps() else {
         return CutProgram::default();
     };
+    encode_cut_for_caps(caps, settings, paths, opts, bbox_only)
+}
+
+/// Preview encoding for any catalog profile (built-in or user-defined), using
+/// the same clamping rules as [`encode_cut`].
+pub fn encode_cut_for_caps(
+    caps: &Capabilities,
+    settings: &CutSettings,
+    paths: &[Vec<(f64, f64)>],
+    opts: &PlotOptions,
+    bbox_only: bool,
+) -> CutProgram {
+    if !caps.encodable() {
+        return CutProgram::default();
+    }
     let clamp = |v: Option<u8>, r: &Option<Range>| -> Option<u8> {
         let r = r.as_ref()?;
         let (lo, hi) = (

@@ -35,7 +35,7 @@ and `machine_dry_run` (see [Cutting machines](#cutting-machines)), the replicate
 `shapes_replicate_side`, `shapes_replicate_array`, `shapes_replicate_fill`,
 `shapes_mirror_copy`, `shapes_rotate_copies` and `shapes_offset` (see
 [Replicate and offset](#replicate-and-offset)), and the image tools `image_trace`,
-`image_remove_background`, `image_set_bounds` and `image_remove` (see
+`image_remove_background`, `image_set_bounds`, `image_fit_board` and `image_remove` (see
 [Import and trace](#import-and-trace)), and the text tools `text_add`, `text_edit`,
 `text_to_outlines`, `text_ungroup`, `text_fonts` and `text_monogram` (see [Text](#text)). Their
 `export_dxf`, `export_gcode`, `tile_run`, `tile_preview`, `command_execute`, and the
@@ -292,12 +292,12 @@ produces a response with `id: null`. No request may abort the session on a bad p
 | `doc.save` | `{path}` | `{path}` |
 | `doc.summary` | `{}` | `{layers, shapes, kerf_mm, board: [w, h]}` |
 | `kerf.apply` | `{width_mm}` | `{width_mm}` |
-| `export.svg` | `{path}` | `{path}` |
+| `export.svg` | `{path, artwork?}` | `{path}`. Set `artwork: true` for a page-sized artwork SVG with visual stroke widths and unassigned paths; hidden shapes, hidden contours and guide-only shapes are left out. The default exports production geometry. |
 | `export.dxf` | `{path}` | `{path}` |
 | `export.gcode` | `{path, feed?, power?, engrave_power?, passes?, ramp?, mode?}` | `{path}` |
 | `tile.run` | `{path, sheet_w, sheet_h, overlap, marks?}` | `{tiles: n}` |
 | `tile.preview` | `{path, sheet_w, sheet_h, overlap, columns?, scale?, marks?}` | `{path, tiles: n}` |
-| `machines.list` | `{}` | array of machines: `{id, name, vendor, protocol, support, usb, firmware, cut_width_mm, cut_length_mm, media_width_mm, mats, tool_holders, tools, max_force_gf, force{min,max,unit}, speed{min,max,unit}, roll_feed, bluetooth, regmarks, quad_regmarks, overcut, multi_pass, notes}` (`null` = undocumented) |
+| `machines.list` | `{}` | array of machines: `{id, name, vendor, protocol, stock_surface, preparation_mat_group, make_export, make_connections, support, usb, firmware, cut_width_mm, cut_length_mm, media_width_mm, mats, tool_holders, tools, max_force_gf, force{min,max,unit}, speed{min,max,unit}, roll_feed, bluetooth, regmarks, quad_regmarks, overcut, multi_pass, notes}` (`null` = undocumented or unset) |
 | `machine.capabilities` | `{model}` | that machine's full capabilities row |
 | `machine.dry_run` | `{model, media?, force?, speed?, tool?, holder?, depth?, passes?, overcut?, mat?, media_size?: [w, l], pen?, track_enhancing?, bbox?, regmarks?: {width, length, x, y, search?, quad?}, order?: "none"\|"speed"\|"roller", interior_first?, closed_overcut?, mirror?, weld?, layers?: [{layer, skip?, holder?, passes?, force?, speed?}], path?}` | `{model, protocol, commands, bytes, bbox_mm, registration_wait, order, interior_first, closed_overcut_mm, mirror, weld, operations: [{layer, holder, passes, force, speed, paths}], truncated, transcript: [..], path}` |
 | `export.pdf` | `{path}` | `{path}` |
@@ -365,6 +365,7 @@ key. `shapes.set-production` assigns the selected IDs to a matching operation wh
 | `shapes.combine` | `{ids, operation}` | Non-destructive `unite`, `subtract` (back-most minus the rest), `intersect`, `exclude`; the result keeps its members. `ShapeAdded`. |
 | `shape.set-combine` / `shapes.uncombine` | `{id, operation}` / `{id}` | Change the operation; or restore the members (they follow any move of the group). |
 | `shapes.create-sticker` | `{ids, border_mm?, cut?}` | Flatten plus a welded offset border (0.5–50 mm, default 3; holes filled), cut `kiss-cut` (default, backing intact) or `die-cut`. |
+| `shapes.set-stroke-width` | `{ids, width_mm}` | Set visual path width (0–100 mm). Zero hides the artwork stroke. A null width restores the default hairline. |
 | `shapes.set-production` | `{ids, operation?, line_color?, fill_color?, material?, send?, clear?}` | `operation`: `cut`, `kiss-cut`, `die-cut`, `draw`, `score`, `engrave`, `perforate`, `print-then-cut`, `guide` (never sent). Colours take CSS forms and are stored as `#rrggbb`. `send`: `tool1`, `tool1-outline`, `tool2`, `tool2-outline`, `ignore`. `clear` lists fields to reset. |
 | `shapes.move-to-mat` | `{ids, mat}` | Put pieces on mat `mat` (an existing mat is re-laid with them; a higher number makes a new mat); `null` is automatic. |
 | `production.machines` | `{}` | Machine profiles: mat cut areas, roll width/length limits and roller margins, Print Then Cut maximum, mark style. |
@@ -378,14 +379,19 @@ key. `shapes.set-production` assigns the selected IDs to a matching operation wh
 default the smallest that fits the largest piece), `mat_free` (roll feed: length reported
 with roller margins and the minimum length), `copies` (1–100), `spacing_mm` (0–100, default
 3), `nest` (skyline packing, big pieces first; off is Cricut's down-the-mat columns),
-`rotation_step_deg` (0 or 1–180, default 90; at most 36 angles), `mirror_on` / `mirror_off`
+`algorithm` (`bounding-box` default, or `voxel`: each piece's outline rasterised on a
+`voxel_mm` grid, 0.1–10, default 1, so concave pieces use one another's gaps and spacing is
+kept from the real outline; needs `nest`), `rotation_step_deg` (0 or 1–180, default 90; at
+most 36 angles), `mirror_on` / `mirror_off`
 (mat indices; iron-on, HTV and Infusible Ink materials mirror automatically), `page`
 (`width_mm`, `height_mm` default US Letter; `marks` `silhouette`/`cricut`/`four-corner`;
 `mark_length_mm` 20, `mark_thickness_mm` 0.5, `mark_inset_mm` 15.9). Pieces are grouped onto
 mats by print-then-cut / material / colour. A piece too big for the mat (or for the machine's
 Print Then Cut maximum) is an error naming the shape and the limit. Mat coordinates are mm
 from the top-left of the cut area, y down the mat; each placement carries its
-document → mat `transform`.
+document → mat `transform`. Each mat reports the `algorithm` that actually placed its pieces:
+`voxel`, `bounding-box` (also when voxel packing could not place a group: every mat of that
+group falls back), or `null` for the column layout.
 
 **Job options**: `mats` (above), `cut_by` (`operation`, `line-color`, `fill-color`, `layer`),
 `groups` (`[{key, tool 1|2, enabled, passes?, overcut_mm?}]` per group key), `order`
@@ -478,6 +484,7 @@ imports without those parts; what was skipped is printed to the server's stderr 
 document coordinates (y down) and holes negative. `image_remove_background` flood-fills
 from the border through colours within `tolerance` % of the border's dominant colour and
 makes them transparent. The underlying engine commands are `image.place`, `image.remove`,
+`image.fit-board {id}` (centre and fit the entire image on the main board using its pixel aspect ratio),
 `image.set-bounds {id, x, y, width, height}`, `image.trace` and `image.remove-background`,
 all reachable through `command_execute` too.
 

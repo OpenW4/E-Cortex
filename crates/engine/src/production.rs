@@ -110,6 +110,13 @@ pub enum ProductionCommand {
         #[serde(default)]
         clear: Vec<ProductionField>,
     },
+    /// Set visual stroke width in millimetres. A null width restores the default hairline.
+    #[serde(rename = "shapes.set-stroke-width")]
+    SetStrokeWidth {
+        ids: Vec<u64>,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        width_mm: Option<f64>,
+    },
     /// Put pieces on a given mat (`null` returns them to automatic layout).
     #[serde(rename = "shapes.move-to-mat")]
     MoveToMat { ids: Vec<u64>, mat: Option<u32> },
@@ -159,6 +166,7 @@ impl ProductionCommand {
             | Self::Combine { ids, .. }
             | Self::CreateSticker { ids, .. }
             | Self::SetProduction { ids, .. }
+            | Self::SetStrokeWidth { ids, .. }
             | Self::MoveToMat { ids, .. } => ids.clone(),
             Self::Unflatten { id }
             | Self::Contour { id, .. }
@@ -176,7 +184,7 @@ fn bad<T>(name: &str, message: impl std::fmt::Display) -> Result<T, EngineError>
 pub(crate) fn query(doc: &Document, command: &ProductionCommand) -> Result<Effect, EngineError> {
     let wrap = |name: &str, e: layout::LayoutError| EngineError::Invalid(format!("{name}: {e}"));
     let effect = match command {
-        ProductionCommand::Machines {} => ProductionEffect::Machines(layout::MACHINES),
+        ProductionCommand::Machines {} => ProductionEffect::Machines(layout::MACHINES.as_slice()),
         ProductionCommand::Mats(o) => ProductionEffect::Mats(
             layout::layout_mats(doc, o).map_err(|e| wrap("production.mats", e))?,
         ),
@@ -435,6 +443,20 @@ pub(crate) fn execute(
                 p.fill_color = fill_color.clone().or(p.fill_color.take());
                 p.material = material.clone().or(p.material.take());
                 p.send = send.or(p.send);
+            }
+            Ok(Effect::ShapesEdited { ids })
+        }
+        ProductionCommand::SetStrokeWidth { ids, width_mm } => {
+            let name = "shapes.set-stroke-width";
+            let ids = checked(doc, &ids, name, 1)?;
+            let max = stencilcraft_doc::canvas::MAX_STROKE_MM;
+            if width_mm.is_some_and(|w| !(0.0..=max).contains(&w)) {
+                return bad(name, format!("width must be between 0 and {max} mm"));
+            }
+            for id in &ids {
+                if let Some(shape) = doc.get_shape_mut(*id) {
+                    shape.production.stroke_width_mm = width_mm;
+                }
             }
             Ok(Effect::ShapesEdited { ids })
         }

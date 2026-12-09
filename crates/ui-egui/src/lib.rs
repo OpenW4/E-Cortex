@@ -102,6 +102,16 @@ impl LengthUnit {
         LengthUnit::Inches,
     ];
 
+    /// The shared unit used by rulers and editable length fields.
+    pub fn kind(self) -> craft_ui::runtime::env::UnitKind {
+        use craft_ui::runtime::env::UnitKind;
+        match self {
+            Self::Millimetres => UnitKind::Millimetres,
+            Self::Centimetres => UnitKind::Centimetres,
+            Self::Inches => UnitKind::Inches,
+        }
+    }
+
     /// Units per millimetre.
     pub fn per_mm(self) -> f64 {
         match self {
@@ -945,6 +955,7 @@ pub fn paint_document(
     }
 
     // Shapes: flatten and convert each polyline to screen space.
+    let canvas_view = view.to_canvas_view(clip);
     for layer in &doc.layers {
         if !layer.visible {
             continue;
@@ -988,6 +999,13 @@ pub fn paint_document(
                 .map(|(_, pl)| pl.points.iter().map(|p| view.world_to_screen(*p)).collect())
                 .collect();
                 painter.add(egui::Shape::mesh(even_odd_fill(&polygons, clip, fill)));
+            }
+            // A zero width keeps the operation's width: the line is still cut, and Print & Cut
+            // prints it as the default hairline.
+            if !options.kerf_preview
+                && let Some(mm) = shape.production.stroke_width_mm.filter(|mm| *mm > 0.0)
+            {
+                width = canvas_view.map_vec(kurbo::Vec2::new(mm, 0.0)).length();
             }
             if options.outline_view {
                 width = 1.0;
@@ -2832,6 +2850,89 @@ mod tests {
         // 5 spacing lines a side, and 9 subdivision lines a side (every 5 mm).
         assert_eq!(count(egui::Color32::from_rgb(200, 0, 0)), 10);
         assert_eq!(count(egui::Color32::from_rgb(0, 0, 200)), 18);
+    }
+
+    #[test]
+    fn artwork_width_scales_with_zoom_while_outline_view_stays_thin() {
+        let mut doc = stencilcraft_doc::Document::default();
+        let mut path = kurbo::BezPath::new();
+        path.move_to((5.0, 5.0));
+        path.line_to((20.0, 5.0));
+        let id = doc.push_shape(0, path).unwrap().id;
+        doc.get_shape_mut(id).unwrap().production.stroke_width_mm = Some(3.0);
+        let width = |zoom, outline_view| {
+            let view = View {
+                zoom,
+                ..View::default()
+            };
+            let start = view.world_to_screen(kurbo::Point::new(5.0, 5.0));
+            painted(|p| {
+                paint_document(
+                    p,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 200.0)),
+                    &doc,
+                    &view,
+                    CanvasLayers {
+                        backdrop: None,
+                        image_textures: &Default::default(),
+                    },
+                    CanvasOptions {
+                        outline_view,
+                        show_grid: false,
+                        ..CanvasOptions::default()
+                    },
+                    &SelectionState::default(),
+                )
+            })
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Path(p) if p.points.first() == Some(&start) => Some(p.stroke.width),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(width(4.0, false) > width(2.0, false));
+        assert!(width(2.0, false) > width(2.0, true));
+        assert_eq!(width(2.0, true), width(4.0, true));
+    }
+
+    #[test]
+    fn a_zero_artwork_width_keeps_the_operations_line_visible() {
+        let stroke_width = |stored: Option<f64>| {
+            let mut doc = stencilcraft_doc::Document::default();
+            let mut path = kurbo::BezPath::new();
+            path.move_to((5.0, 5.0));
+            path.line_to((20.0, 5.0));
+            let id = doc.push_shape(0, path).unwrap().id;
+            doc.get_shape_mut(id).unwrap().production.stroke_width_mm = stored;
+            let view = View::default();
+            let start = view.world_to_screen(kurbo::Point::new(5.0, 5.0));
+            painted(|p| {
+                paint_document(
+                    p,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 200.0)),
+                    &doc,
+                    &view,
+                    CanvasLayers {
+                        backdrop: None,
+                        image_textures: &Default::default(),
+                    },
+                    CanvasOptions {
+                        show_grid: false,
+                        ..CanvasOptions::default()
+                    },
+                    &SelectionState::default(),
+                )
+            })
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Path(p) if p.points.first() == Some(&start) => Some(p.stroke.width),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(stroke_width(Some(0.0)) > 0.0);
+        assert_eq!(stroke_width(Some(0.0)), stroke_width(None));
     }
 
     #[test]

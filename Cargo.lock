@@ -1500,6 +1500,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-nest"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=d4f749b034fcdb1db79150a5f0fb99a924f4f996#d4f749b034fcdb1db79150a5f0fb99a924f4f996"
+dependencies = [
+ "kurbo",
+ "tiny-skia 0.12.0",
+]
+
+[[package]]
 name = "craft-nightly"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=351401b89f3a58c33535abc50f73f15c8c8181d6#351401b89f3a58c33535abc50f73f15c8c8181d6"
@@ -6268,6 +6277,7 @@ dependencies = [
  "stencilcraft-geom",
  "stencilcraft-import",
  "stencilcraft-kerf",
+ "stencilcraft-layout",
  "stencilcraft-machine",
  "stencilcraft-mcp",
  "stencilcraft-raster",
@@ -6421,6 +6431,7 @@ name = "stencilcraft-layout"
 version = "0.1.0"
 dependencies = [
  "craft-file-import",
+ "craft-nest",
  "craft-raster-codecs",
  "kurbo",
  "serde",
@@ -6430,6 +6441,7 @@ dependencies = [
  "stencilcraft-kerf",
  "thiserror 2.0.21",
  "tiny-skia 0.12.0",
+ "toml",
  "vectorcraft-geom",
 ]
 

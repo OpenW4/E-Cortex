@@ -4,7 +4,7 @@
 
 use kurbo::BezPath;
 use stencilcraft_doc::CutStyle;
-use stencilcraft_engine::{Command, Effect, Engine, ProductionEffect};
+use stencilcraft_engine::{Command, Effect, Engine, NestAlgorithm, ProductionEffect};
 use vectorcraft_geom::{FillRule, PathData};
 
 fn rect_path(x: f64, y: f64, w: f64, h: f64) -> BezPath {
@@ -591,4 +591,101 @@ fn assignment_json_is_additive_idempotent_geometry_invariant_and_undoable() {
     assert!(engine.doc.operations.iter().all(|o| o.name != "pass2"));
     assert!(engine.undo());
     assert_eq!(engine.doc, before_doc);
+}
+
+#[test]
+fn stroke_width_roundtrips_as_artwork_without_changing_production() {
+    let mut engine = Engine::default();
+    let a = add(&mut engine, rect_path(4.0, 4.0, 20.0, 20.0));
+    let b = add(&mut engine, rect_path(30.0, 8.0, 8.0, 8.0));
+    // Artwork can be edited and exported before assigning it to a machine operation.
+    for op in &mut engine.doc.operations {
+        op.members.retain(|id| *id != b);
+    }
+    for layer in &mut engine.doc.layers {
+        layer.members.retain(|id| *id != b);
+    }
+    let mut guide = engine.doc.operations[0].clone();
+    guide.id = engine.doc.next_operation_id();
+    guide.kind = stencilcraft_doc::OperationKind::Guide;
+    guide.members = vec![a];
+    engine.doc.operations.push(guide);
+    let before = engine.doc.clone();
+    let cut_svg = stencilcraft_svg::export(&before).unwrap();
+    let set = |engine: &mut Engine, ids: &[u64], width: Option<f64>| {
+        run(
+            engine,
+            serde_json::json!({"command": "shapes.set-stroke-width",
+            "params": {"ids": ids, "width_mm": width}}),
+        )
+    };
+    assert!(set(&mut engine, &[a, b], Some(-0.5)).is_err());
+    assert!(set(&mut engine, &[a, before.next_shape_id], Some(1.5)).is_err());
+    assert_eq!(engine.doc, before);
+    set(&mut engine, &[a, b], Some(1.5)).unwrap();
+    let saved = engine.doc.save_json().unwrap();
+    let opened = stencilcraft_doc::Document::load_json(&saved).unwrap();
+    assert_eq!(stencilcraft_svg::export(&opened).unwrap(), cut_svg);
+    let art = stencilcraft_svg::export_artwork(&opened).unwrap();
+    assert_eq!(art.matches("stroke-width=\"1.5\"").count(), 2, "{art}");
+    for shape in opened.shapes() {
+        assert_eq!(shape.path, before.get_shape(shape.id).unwrap().path);
+        assert_eq!(shape.production.stroke_width_mm, Some(1.5));
+    }
+    set(&mut engine, &[a, b], None).unwrap();
+    assert_eq!(engine.doc, before);
+    assert!(engine.undo());
+    assert_eq!(engine.doc, opened);
+    assert!(engine.undo());
+    assert_eq!(engine.doc, before);
+}
+
+#[test]
+fn production_mats_report_the_packer_and_keep_legacy_requests() {
+    let mut engine = Engine::default();
+    for x in [0.0, 300.0] {
+        let mut l = BezPath::new();
+        l.move_to((x, 0.0));
+        l.line_to((x + 200.0, 0.0));
+        l.line_to((x + 200.0, 60.0));
+        l.line_to((x + 60.0, 60.0));
+        l.line_to((x + 60.0, 200.0));
+        l.line_to((x, 200.0));
+        l.close_path();
+        add(&mut engine, l);
+    }
+    let mut mats = |params: serde_json::Value| match run(
+        &mut engine,
+        serde_json::json!({"command": "production.mats", "params": params}),
+    ) {
+        Ok(Effect::Production(ProductionEffect::Mats(m))) => Ok(m),
+        Ok(other) => panic!("{other:?}"),
+        Err(e) => Err(e),
+    };
+    let voxel = mats(
+        serde_json::json!({"mat": "12x12", "nest": true, "algorithm": "voxel", "voxel_mm": 1.0}),
+    )
+    .unwrap();
+    let legacy = mats(serde_json::json!({"mat": "12x12", "nest": true})).unwrap();
+    let columns = mats(serde_json::json!({"mat": "12x12"})).unwrap();
+    assert!(
+        voxel
+            .mats
+            .iter()
+            .all(|m| m.algorithm == Some(NestAlgorithm::Voxel))
+    );
+    assert!(
+        legacy
+            .mats
+            .iter()
+            .all(|m| m.algorithm == Some(NestAlgorithm::BoundingBox))
+    );
+    assert!(columns.mats.iter().all(|m| m.algorithm.is_none()));
+    assert!(voxel.mats.len() < legacy.mats.len(), "the Ls share a mat");
+    let json = serde_json::to_value(&voxel).unwrap();
+    assert_eq!(json["mats"][0]["algorithm"], "voxel");
+    assert!(
+        mats(serde_json::json!({"algorithm": "voxel"})).is_err(),
+        "voxel needs nest"
+    );
 }

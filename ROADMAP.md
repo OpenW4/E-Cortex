@@ -71,7 +71,7 @@ Completed items should be marked here only when behavior is usable end-to-end.
   finite-geometry validation and journal-backed undo/redo that preserves StencilCraft
   metadata snapshots. The desktop exposes duplication for selected objects.
 - [ ] Add pen and node editing; continue expanding path construction and editing. The desktop supports click, box and lasso selection, additive multi-select, drag-to-move, Pathfinder operations, alignment/distribution, and primary-shape rotate/scale controls.
-- [x] Add image import and threshold silhouette trace-to-path workflow for PNG/JPEG, with a configurable threshold and geometry/resource limits; full-color tracing and embedded raster editing remain open.
+- [x] Add image import and threshold silhouette trace-to-path workflow for PNG/JPEG, with a configurable threshold and geometry/resource limits; full-color tracing and embedded raster editing remain open. Object › Fit Image to Board centres a placed image at its pixel aspect ratio in one undo step (automation: `image.fit-board`).
 - [ ] Add text objects and text-to-path conversion without bundling fonts; define a user
   font/shaping integration point.
 - [ ] Expand SVG fidelity: external references, `@media`, masks, filters (clipping,
@@ -99,6 +99,22 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-09 — Production mats nest by outline: `production.mats` (and the job and print
+  sheet options) take `algorithm: voxel` and `voxel_mm`, packing with craft-nest's voxel
+  packer so concave pieces share gaps; pieces a mat cannot take go on to further mats. A
+  group it cannot place falls back to bounding boxes, and every mat reports the packer that
+  placed it. Two 200 mm L pieces that need two 12x12 mats by bounding box share one.
+  Measured: `cargo test -p stencilcraft-layout -p stencilcraft-engine`.
+
+- 2026-12-09 — New Document offers seven stamp blank sizes in millimetres under Stamps.
+  Landscape and portrait use the existing orientation control. These presets size the
+  artwork only. [Blank dimensions](https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-)
+  Measured: `cargo xtask ci`.
+- 2026-12-08 — Desktop setup and Make use the built-in cutter and engraver catalog. Offline
+  output profiles expose their file formats. Cricut profiles offer model-specific standard
+  preparation mats with nominal and usable sizes. See [machine setup](docs/machine.md).
+- 2026-12-08 — Panels › Stroke edits path width in display units, with millimetres in native
+  documents and automation. File › Export Artwork SVG writes visual paths at page size.
 - 2026-12-05 — Bluetooth LE on macOS: Make offers a Bluetooth LE connection and finds
   cutters advertising nearby, through a CoreBluetooth transport (`btleplug`) beside the
   Linux BlueZ one; Bluetooth was Linux only. Measured on a Cameo 5 (firmware V1.05,

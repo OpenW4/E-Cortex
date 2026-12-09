@@ -9,11 +9,13 @@ description = "Cut production layout: machine mats, nesting, cut jobs (order, ov
 [dependencies]
 kurbo = { workspace = true }
 serde = { workspace = true }
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 thiserror = { workspace = true }
 stencilcraft-doc = { workspace = true }
 stencilcraft-geom = { workspace = true }
 stencilcraft-kerf = { workspace = true }
 craft-file-import = { workspace = true }
+craft-nest = { workspace = true }
 craft-raster-codecs = { workspace = true }
 tiny-skia = "0.12"
 vectorcraft-geom = { workspace = true }

@@ -21,9 +21,11 @@ impl ImportKind {
     }
 }
 
-/// A format File › Export writes with `stencilcraft_import::write_document`.
+/// A format File › Export writes: the artwork SVG with `stencilcraft_svg::export_artwork`, the
+/// others with `stencilcraft_import::write_document`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportKind {
+    ArtworkSvg,
     Pdf,
     Png,
     Jpeg,
@@ -32,14 +34,24 @@ pub enum ExportKind {
 impl ExportKind {
     pub fn extension(self) -> &'static str {
         match self {
+            Self::ArtworkSvg => "svg",
             Self::Pdf => "pdf",
             Self::Png => "png",
             Self::Jpeg => "jpg",
         }
     }
 
+    /// The suggested file name, without its extension.
+    fn file_stem(self) -> &'static str {
+        match self {
+            Self::ArtworkSvg => "artwork",
+            _ => "export",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
+            Self::ArtworkSvg => "Artwork SVG",
             Self::Pdf => "PDF",
             Self::Png => "PNG",
             Self::Jpeg => "JPEG",
@@ -78,6 +90,11 @@ impl StencilApp {
 
     /// The document as `kind`'s bytes.
     pub fn export_bytes(&self, kind: ExportKind) -> Result<Vec<u8>, String> {
+        if kind == ExportKind::ArtworkSvg {
+            return stencilcraft_svg::export_artwork(&self.engine.doc)
+                .map(String::into_bytes)
+                .map_err(|e| e.to_string());
+        }
         stencilcraft_import::write_document(&self.engine.doc, kind.extension(), EXPORT_DPI)
             .map_err(|e| e.to_string())
     }
@@ -85,7 +102,7 @@ impl StencilApp {
     pub fn export_dialog(&mut self, kind: ExportKind) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter(kind.label(), &[kind.extension()])
-            .set_file_name(format!("export.{}", kind.extension()))
+            .set_file_name(format!("{}.{}", kind.file_stem(), kind.extension()))
             .save_file()
         else {
             return;

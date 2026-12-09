@@ -184,7 +184,7 @@ fn bad<T>(name: &str, message: impl std::fmt::Display) -> Result<T, EngineError>
 pub(crate) fn query(doc: &Document, command: &ProductionCommand) -> Result<Effect, EngineError> {
     let wrap = |name: &str, e: layout::LayoutError| EngineError::Invalid(format!("{name}: {e}"));
     let effect = match command {
-        ProductionCommand::Machines {} => ProductionEffect::Machines(layout::MACHINES),
+        ProductionCommand::Machines {} => ProductionEffect::Machines(layout::MACHINES.as_slice()),
         ProductionCommand::Mats(o) => ProductionEffect::Mats(
             layout::layout_mats(doc, o).map_err(|e| wrap("production.mats", e))?,
         ),

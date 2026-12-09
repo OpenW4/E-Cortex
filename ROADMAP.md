@@ -103,6 +103,9 @@ Completed items should be marked here only when behavior is usable end-to-end.
   Landscape and portrait use the existing orientation control. These presets size the
   artwork only. [Blank dimensions](https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-)
   Measured: `cargo xtask ci`.
+- 2026-12-08 — Desktop setup and Make use the built-in cutter and engraver catalog. Offline
+  output profiles expose their file formats. Cricut profiles offer model-specific standard
+  preparation mats with nominal and usable sizes. See [machine setup](docs/machine.md).
 - 2026-12-08 — Panels › Stroke edits path width in display units, with millimetres in native
   documents and automation. File › Export Artwork SVG writes visual paths at page size.
 - 2026-12-05 — Bluetooth LE on macOS: Make offers a Bluetooth LE connection and finds

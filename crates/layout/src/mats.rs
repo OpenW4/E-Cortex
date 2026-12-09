@@ -483,8 +483,8 @@ fn cut_area(
         ));
     }
     if let Some(name) = &options.mat {
-        let Some(mat) = profile.mats.iter().find(|m| m.name == name) else {
-            let names: Vec<&str> = profile.mats.iter().map(|m| m.name).collect();
+        let Some(mat) = profile.mats.iter().find(|m| m.name == *name) else {
+            let names: Vec<&str> = profile.mats.iter().map(|m| m.name.as_str()).collect();
             return invalid(format!(
                 "{} has no {name} mat; it takes {}",
                 profile.name,
@@ -837,6 +837,19 @@ pub fn layout_mats(doc: &Document, options: &MatOptions) -> Result<MatLayout> {
 mod tests {
     use super::*;
     use crate::tests::rect;
+
+    #[test]
+    fn mat_groups_file_parses() {
+        let groups = crate::machines::mat_groups();
+        assert!(groups.is_ok(), "{:?}", groups.as_ref().err());
+    }
+
+    #[test]
+    fn every_machine_mat_group_is_declared() {
+        for profile in crate::MACHINES.iter() {
+            assert!(!profile.mats.is_empty(), "{} has no mats", profile.id);
+        }
+    }
 
     fn doc_with(rects: &[(f64, f64, f64, f64)]) -> Document {
         let mut doc = Document::default();

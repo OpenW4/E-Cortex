@@ -1,5 +1,5 @@
 //! File › New: the New Document dialog. Category tabs (Recent, Cut Mats, Vinyl, Paper &
-//! Card, Print & Cut, Laser) over a grid of preset cards drawn in code, and a Preset Details
+//! Card, Print & Cut, Laser, Stamps) over a grid of preset cards drawn in code, and a Preset Details
 //! column (name, width, height, units, orientation, mat, machine, kerf) with Create and Close.
 //! The layout follows the suite's New Document (craft-ui `NewDocumentDialog`: same card and
 //! width tokens); that dialog's details are raster settings (ppi, colour mode, depth), so this
@@ -363,6 +363,68 @@ pub const CATEGORIES: &[Category] = &[
             laser("laser-400x300", "Acrylic 400 × 300", 400.0, 300.0, 0.10),
             laser("laser-600x400", "Bed 600 × 400", 600.0, 400.0, 0.15),
             laser("laser-a4", "Engraved Plaque A4", 297.0, 210.0, 0.10),
+        ],
+    },
+    Category {
+        id: "stamps",
+        title: "Stamps",
+        presets: &[
+            mm(
+                "stamp-15x15",
+                "15 × 15 mm",
+                15.0,
+                15.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-30x15",
+                "30 × 15 mm",
+                30.0,
+                15.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-60x15",
+                "60 × 15 mm",
+                60.0,
+                15.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-30x30",
+                "30 × 30 mm",
+                30.0,
+                30.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-60x30",
+                "60 × 30 mm",
+                60.0,
+                30.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-45x45",
+                "45 × 45 mm",
+                45.0,
+                45.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
+            mm(
+                "stamp-90x45",
+                "90 × 45 mm",
+                90.0,
+                45.0,
+                Mat::None,
+                Thumb::Blank,
+            ),
         ],
     },
 ];

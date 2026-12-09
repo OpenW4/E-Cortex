@@ -140,7 +140,8 @@ clean-room posture for studying Silhouette Studio and Cricut Design Space.
     Glyphs panel. Missing: selecting a range of letters and styling it, underline and the
     wrap bar (the craft-libs `TextSpec` has no runs or wrap width).
 20. **Replicate and nesting**: engine commands and desktop panels cover directional,
-    mirrored, array, radial and fill-page copies. Production mat planning has nesting;
+    mirrored, array, radial and fill-page copies. Production mat planning has nesting, by
+    bounding boxes or by outline (voxel) with a reported bounding-box fallback;
     an integrated desktop mat preview and hardware validation remain open.
 21. **Cut job settings**: Make offers job-wide cut/draw, tool, holder, passes, mirror, pressure, speed and AutoBlade depth; per-layer controls remain missing. cut order (none/speed/roller), interior contours first,
     closed-contour overcut and line-segment overcut exist as job settings (CLI `cut`, MCP

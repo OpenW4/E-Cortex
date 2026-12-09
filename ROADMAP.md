@@ -99,9 +99,12 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-09 — New Document offers seven stamp blank sizes in millimetres under Stamps.
+  Landscape and portrait use the existing orientation control. These presets size the
+  artwork only. [Blank dimensions](https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-)
+  Measured: `cargo xtask ci`.
 - 2026-12-08 — Panels › Stroke edits path width in display units, with millimetres in native
   documents and automation. File › Export Artwork SVG writes visual paths at page size.
-
 - 2026-12-05 — Bluetooth LE on macOS: Make offers a Bluetooth LE connection and finds
   cutters advertising nearby, through a CoreBluetooth transport (`btleplug`) beside the
   Linux BlueZ one; Bluetooth was Linux only. Measured on a Cameo 5 (firmware V1.05,

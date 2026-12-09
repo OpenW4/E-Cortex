@@ -35,7 +35,7 @@ and `machine_dry_run` (see [Cutting machines](#cutting-machines)), the replicate
 `shapes_replicate_side`, `shapes_replicate_array`, `shapes_replicate_fill`,
 `shapes_mirror_copy`, `shapes_rotate_copies` and `shapes_offset` (see
 [Replicate and offset](#replicate-and-offset)), and the image tools `image_trace`,
-`image_remove_background`, `image_set_bounds` and `image_remove` (see
+`image_remove_background`, `image_set_bounds`, `image_fit_board` and `image_remove` (see
 [Import and trace](#import-and-trace)), and the text tools `text_add`, `text_edit`,
 `text_to_outlines`, `text_ungroup`, `text_fonts` and `text_monogram` (see [Text](#text)). Their
 `export_dxf`, `export_gcode`, `tile_run`, `tile_preview`, `command_execute`, and the

@@ -2707,6 +2707,7 @@ impl StencilApp {
                 self.engine = stencilcraft_engine::Engine::new(doc);
                 self.saved_document = self.engine.doc.clone();
                 self.set_selection([]);
+                self.selected_image = None;
                 self.reset_geo_state();
                 self.open_path = native.then(|| path.to_string());
                 self.view_initialized = false;
@@ -2843,6 +2844,12 @@ impl StencilApp {
             .collect();
         if valid != self.selected_shapes {
             self.select_exact(valid);
+        }
+        // An undone placement or another document can leave the picked image gone.
+        if let Some(id) = self.selected_image
+            && self.engine.doc.get_image(id).is_none()
+        {
+            self.selected_image = None;
         }
     }
 
@@ -4764,6 +4771,7 @@ impl StencilApp {
             TopMenuAction::SelectAll => self.select_all_shapes(),
             TopMenuAction::Deselect => {
                 self.set_selection([]);
+                self.selected_image = None;
                 self.path_selection = PathSelection::default();
             }
             TopMenuAction::Pathfinder(op) => self.run_pathfinder(op),

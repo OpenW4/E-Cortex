@@ -191,6 +191,8 @@ pub struct Category {
 
 /// Built-in tabs after Recent. Mat sizes are the machine crate's `Mat` extents; the project
 /// kinds follow the starters in docs/observations/silhouette-studio.md (our own names and sizes).
+/// Stamp blank sizes come from Silhouette's public blank-size table:
+/// https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-
 pub const CATEGORIES: &[Category] = &[
     Category {
         id: "mats",

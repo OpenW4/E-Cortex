@@ -1000,8 +1000,10 @@ pub fn paint_document(
                 .collect();
                 painter.add(egui::Shape::mesh(even_odd_fill(&polygons, clip, fill)));
             }
+            // A zero width keeps the operation's width: the line is still cut, and Print & Cut
+            // prints it as the default hairline.
             if !options.kerf_preview
-                && let Some(mm) = shape.production.stroke_width_mm
+                && let Some(mm) = shape.production.stroke_width_mm.filter(|mm| *mm > 0.0)
             {
                 width = canvas_view.map_vec(kurbo::Vec2::new(mm, 0.0)).length();
             }
@@ -2892,6 +2894,45 @@ mod tests {
         assert!(width(4.0, false) > width(2.0, false));
         assert!(width(2.0, false) > width(2.0, true));
         assert_eq!(width(2.0, true), width(4.0, true));
+    }
+
+    #[test]
+    fn a_zero_artwork_width_keeps_the_operations_line_visible() {
+        let stroke_width = |stored: Option<f64>| {
+            let mut doc = stencilcraft_doc::Document::default();
+            let mut path = kurbo::BezPath::new();
+            path.move_to((5.0, 5.0));
+            path.line_to((20.0, 5.0));
+            let id = doc.push_shape(0, path).unwrap().id;
+            doc.get_shape_mut(id).unwrap().production.stroke_width_mm = stored;
+            let view = View::default();
+            let start = view.world_to_screen(kurbo::Point::new(5.0, 5.0));
+            painted(|p| {
+                paint_document(
+                    p,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 200.0)),
+                    &doc,
+                    &view,
+                    CanvasLayers {
+                        backdrop: None,
+                        image_textures: &Default::default(),
+                    },
+                    CanvasOptions {
+                        show_grid: false,
+                        ..CanvasOptions::default()
+                    },
+                    &SelectionState::default(),
+                )
+            })
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Path(p) if p.points.first() == Some(&start) => Some(p.stroke.width),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(stroke_width(Some(0.0)) > 0.0);
+        assert_eq!(stroke_width(Some(0.0)), stroke_width(None));
     }
 
     #[test]

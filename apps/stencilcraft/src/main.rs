@@ -30,6 +30,7 @@ use craft_ui::text::{NumberField, TextField};
 use craft_ui::value_drag::{Slider, SliderScale};
 use panels::LocaleNumbers;
 use std::sync::Arc;
+use stencilcraft_machine::MakeConnection;
 
 use craft_behavior::EditEvent;
 use craft_behavior::dock::SplitSize;
@@ -94,6 +95,7 @@ mod menus;
 
 /// File › New: the New Document dialog (preset cards and details).
 mod library_panel;
+mod machine_catalog;
 mod machine_menu;
 mod misc_panels;
 mod new_doc;
@@ -151,6 +153,8 @@ pub struct UserPrefs {
     pub media_id: Option<u16>,
     /// The cutting mat last used (`Mat::id`).
     pub mat_id: Option<String>,
+    /// Preparation surface for offline export, independent of the direct cutter mat.
+    pub preparation_surface: String,
     /// Text Style › Recently used font families, newest first.
     pub recent_fonts: Vec<String>,
     /// Spelling: the words the person added to the dictionary.
@@ -277,6 +281,7 @@ impl Default for UserPrefs {
             machine_model: None,
             media_id: None,
             mat_id: None,
+            preparation_surface: String::new(),
             recent_fonts: Vec::new(),
             spelling_words: Vec::new(),
             constrain_media: true,
@@ -1219,7 +1224,11 @@ fn mat_supported(
     caps: Option<&stencilcraft_machine::Capabilities>,
     mat: stencilcraft_machine::Mat,
 ) -> bool {
-    mat == stencilcraft_machine::Mat::None || caps.is_some_and(|c| c.mats.contains(&mat))
+    mat == stencilcraft_machine::Mat::None
+        || caps.is_some_and(|c| {
+            c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+                && c.mats.contains(&mat)
+        })
 }
 
 pub fn mat_label(mat: stencilcraft_machine::Mat) -> &'static str {
@@ -1230,33 +1239,12 @@ pub fn mat_label(mat: stencilcraft_machine::Mat) -> &'static str {
         .unwrap_or("no mat")
 }
 
-/// Machine chooser entries: (device model, label). Most specific first.
-pub const MODEL_CHOICES: &[(stencilcraft_machine::Model, &str)] = &[
-    (stencilcraft_machine::Model::Cameo4Pro, "Cameo 4 Pro"),
-    (stencilcraft_machine::Model::Cameo4Plus, "Cameo 4 Plus"),
-    (stencilcraft_machine::Model::Cameo4, "Cameo 4"),
-    (stencilcraft_machine::Model::Cameo5, "Cameo 5"),
-    (stencilcraft_machine::Model::Cameo5Plus, "Cameo 5 Plus"),
-    (stencilcraft_machine::Model::CameoProMk2, "Cameo Pro MK-II"),
-    (stencilcraft_machine::Model::Cameo3, "Cameo 3"),
-    (stencilcraft_machine::Model::Portrait4, "Portrait 4"),
-    (stencilcraft_machine::Model::Portrait3, "Portrait 3"),
-];
-
-pub fn model_label(model: stencilcraft_machine::Model) -> &'static str {
-    MODEL_CHOICES
-        .iter()
-        .find(|(m, _)| *m == model)
-        .map(|(_, label)| *label)
-        .unwrap_or("Cameo 4 Pro")
-}
-
 /// The canvas backdrop for the currently selected mat.
 pub fn mat_backdrop(mat: stencilcraft_machine::Mat) -> stencilcraft_ui_egui::MatBackdrop {
-    let (down_in, right_in) = mat.extent_inch();
+    let (down, right) = mat.extent_mm();
     stencilcraft_ui_egui::MatBackdrop {
-        width_mm: right_in * 25.4,
-        height_mm: down_in * 25.4,
+        width_mm: right,
+        height_mm: down,
         label: mat_label(mat).to_string(),
     }
 }
@@ -1940,7 +1928,7 @@ pub struct SendTab {
     /// The firmware version the cutter reported on the last send (Silhouette's machine card).
     pub firmware: Option<String>,
     pub media_index: usize,
-    pub model: stencilcraft_machine::Model,
+    pub model: &'static str,
     pub pressure_override: u8,
     pub speed_override: u8,
     pub bbox_only: bool,
@@ -1954,7 +1942,7 @@ pub struct SendTab {
     pub summary: Option<Vec<String>>,
     pub devices: Vec<(String, String, String)>,
     pub device: String,
-    pub connection_mode: u8,
+    pub connection_mode: MakeConnection,
     pub bluetooth_address: String,
     pub bluetooth_channel: u8,
     pub hardware_result: HardwareResult,
@@ -1989,7 +1977,7 @@ impl Default for SendTab {
         SendTab {
             firmware: None,
             media_index: machine_index_of_media(102),
-            model: stencilcraft_machine::Model::Cameo4Pro,
+            model: stencilcraft_machine::Model::Cameo4Pro.id(),
             pressure_override: 10,
             speed_override: 5,
             bbox_only: false,
@@ -2003,7 +1991,7 @@ impl Default for SendTab {
             summary: None,
             devices: Vec::new(),
             device: String::new(),
-            connection_mode: 0,
+            connection_mode: MakeConnection::Usb,
             bluetooth_address: String::new(),
             bluetooth_channel: 1,
             hardware_result: Default::default(),
@@ -2418,11 +2406,17 @@ impl StencilApp {
             let (store, _report) = SettingsStore::<UserPrefs>::open(location);
             self.prefs = store.get().clone();
             self.stores = library_panel::FileStores::open();
+            // A fresh install or unavailable saved profile has no identified machine.
+            self.send.model = machine_catalog::DESIGN_ONLY;
             self.restore_machine_prefs();
             // The New Document dialog shown at start was opened before the preferences loaded.
             if self.new_doc.open {
                 self.new_doc.choice.model = self.send.model;
                 self.new_doc.choice.mat = self.mat;
+                self.new_doc
+                    .choice
+                    .preparation_surface
+                    .clone_from(&self.prefs.preparation_surface);
             }
             if self.prefs.starter_mode {
                 self.workspace = starter_workspace();
@@ -2483,13 +2477,20 @@ impl StencilApp {
 
     /// Use the cutter model and material saved in the preferences.
     pub fn restore_machine_prefs(&mut self) {
-        if let Some(model) = self
+        let id = self
             .prefs
             .machine_model
             .as_deref()
-            .and_then(stencilcraft_machine::Model::by_id)
+            .unwrap_or(machine_catalog::DESIGN_ONLY);
+        if id == machine_catalog::DESIGN_ONLY {
+            self.send.model = machine_catalog::DESIGN_ONLY;
+        } else if let Some(model) = self
+            .prefs
+            .machine_model
+            .as_deref()
+            .and_then(machine_catalog::caps)
         {
-            self.send.model = model;
+            self.send.model = &model.id;
         }
         if let Some(mat) = self
             .prefs
@@ -2499,6 +2500,7 @@ impl StencilApp {
         {
             self.mat = mat;
         }
+        self.mat = machine_catalog::compatible_mat(self.send.model, self.mat);
         if let Some(media) = self
             .prefs
             .media_id
@@ -2510,9 +2512,25 @@ impl StencilApp {
         }
     }
 
+    /// Manually choosing a preparation profile ends the old connection selection.
+    fn select_machine(&mut self, id: &'static str) {
+        if self.send.model != id {
+            self.send.model = id;
+            self.prefs.preparation_surface.clear();
+            self.mat = machine_catalog::compatible_mat(id, self.mat);
+            self.mat_before_unload = None;
+            self.send.device.clear();
+            self.send.bluetooth_address.clear();
+            self.send.firmware = None;
+            self.send.summary = None;
+            self.send.all_cutters = false;
+            self.send.set_blade_depth = false;
+        }
+    }
+
     /// Save the cutter model and material when they change.
     pub fn remember_machine_prefs(&mut self) {
-        let model = Some(self.send.model.id().to_string());
+        let model = Some(self.send.model.to_string());
         let media = stencilcraft_machine::MEDIA_PRESETS
             .get(self.send.media_index)
             .map(|m| m.id);
@@ -4413,6 +4431,10 @@ impl StencilApp {
     pub fn open_new_document(&mut self, tab: usize) {
         let kerf = self.engine.doc.kerf.width_mm;
         self.new_doc.open(tab, kerf, self.mat, self.send.model);
+        self.new_doc
+            .choice
+            .preparation_surface
+            .clone_from(&self.prefs.preparation_surface);
         // An Untitled name counts up past the open documents' names.
         let name = self.new_doc.choice.name.trim();
         if name.is_empty()
@@ -4426,7 +4448,13 @@ impl StencilApp {
     }
 
     pub fn new_document_dialog(&mut self, parent: &mut egui::Ui) {
+        let previous_model = self.new_doc.choice.model;
         let created = self.new_doc.show(parent, &self.prefs.recent_new);
+        // Machine selection is an application preference. The document options stay in the dialog.
+        if self.new_doc.choice.model != previous_model {
+            self.select_machine(self.new_doc.choice.model);
+            self.remember_machine_prefs();
+        }
         if std::mem::take(&mut self.new_doc.save_requested) {
             let preset = self.new_doc.choice.recent();
             self.prefs.saved_new.retain(|p| p.name != preset.name);
@@ -4466,8 +4494,12 @@ impl StencilApp {
         if choice.starter == new_doc::Starter::PrintMarks {
             self.prefs.print_cut_marks = true;
         }
-        self.mat = choice.mat;
-        self.send.model = choice.model;
+        self.select_machine(choice.model);
+        self.mat = machine_catalog::compatible_mat(choice.model, choice.mat);
+        self.prefs
+            .preparation_surface
+            .clone_from(&choice.preparation_surface);
+        self.remember_machine_prefs();
         self.doc_title = choice.name.trim().to_string();
         self.open_path = None;
         self.set_selection([]);
@@ -5074,11 +5106,20 @@ impl StencilApp {
             }
             TopMenuAction::LoadOnMat(on) => {
                 if on {
-                    if self.mat == stencilcraft_machine::Mat::None {
+                    if machine_catalog::has_mats(self.send.model)
+                        && self.mat == stencilcraft_machine::Mat::None
+                    {
                         self.mat = self
                             .mat_before_unload
                             .take()
-                            .unwrap_or(stencilcraft_machine::Mat::Cameo12x12);
+                            .filter(|m| mat_supported(machine_catalog::caps(self.send.model), *m))
+                            .or_else(|| {
+                                machine_catalog::caps(self.send.model)?
+                                    .mats
+                                    .first()
+                                    .copied()
+                            })
+                            .unwrap_or(stencilcraft_machine::Mat::None);
                     }
                 } else if self.mat != stencilcraft_machine::Mat::None {
                     self.mat_before_unload = Some(self.mat);
@@ -5721,15 +5762,16 @@ impl StencilApp {
         {
             self.assign_dialog = true;
         }
-        let mat_entries: Vec<Entry<stencilcraft_machine::Mat>> = MAT_CHOICES
-            .iter()
-            .map(|(mat, label)| Entry::new(*mat, *label))
-            .collect();
-        panels::labelled(ui, "Cutting mat", |ui| {
-            let _ = Select::new("Cutting mat", Bind::bound(&mut self.mat), &mat_entries)
-                .id_salt("design-mat")
-                .show(ui);
-        });
+        if machine_catalog::has_mats(self.send.model) {
+            let mat_entries = machine_catalog::mat_entries(self.send.model);
+            panels::labelled(ui, "Cutting mat", |ui| {
+                let _ = Select::new("Cutting mat", Bind::bound(&mut self.mat), &mat_entries)
+                    .id_salt("design-mat")
+                    .show(ui);
+            });
+        } else {
+            self.preparation_surface_ui(ui);
+        }
 
         if let Some(id) = (self.selected_shapes.len() == 1)
             .then_some(self.selected_shape)
@@ -6047,6 +6089,15 @@ impl StencilApp {
         if self.send.busy || jobs.is_empty() {
             return;
         }
+        if jobs
+            .iter()
+            .any(|(_, command)| !machine_catalog::command_supported(command))
+        {
+            self.send.summary = Some(vec![i18n::t(
+                "The selected machine has no direct connection for this job.",
+            )]);
+            return;
+        }
         self.send.busy = true;
         let result = self.send.hardware_result.clone();
         let cancel = std::sync::Arc::clone(&self.send.cancel);
@@ -6095,6 +6146,12 @@ impl StencilApp {
         if self.send.busy {
             return;
         }
+        if !machine_catalog::command_supported(&command) {
+            self.send.summary = Some(vec![i18n::t(
+                "The selected machine has no direct connection for this job.",
+            )]);
+            return;
+        }
         self.send.busy = true;
         let result = self.send.hardware_result.clone();
         let spawned = std::thread::Builder::new()
@@ -6117,7 +6174,7 @@ impl StencilApp {
     /// The Send tab's cut (or validation, when `send` is false) with its current settings.
     pub fn cut_command(&self, send: bool) -> stencilcraft_engine::HardwareCommand {
         stencilcraft_engine::HardwareCommand::Cut {
-            model: self.send.model.id().into(),
+            model: self.send.model.into(),
             location: self.send.device.clone(),
             mat: self.mat,
             force: u32::from(self.send.pressure_override),
@@ -6128,15 +6185,15 @@ impl StencilApp {
             holder: self.send.holder,
             passes: self.send.passes,
             mirror: self.send.mirror,
-            bluetooth: (self.send.connection_mode != 0).then(|| {
+            bluetooth: (self.send.connection_mode != MakeConnection::Usb).then(|| {
                 stencilcraft_engine::hardware::BluetoothTarget {
-                    address: if self.send.connection_mode == 1 {
+                    address: if self.send.connection_mode == MakeConnection::BluetoothLe {
                         self.send.device.clone()
                     } else {
                         self.send.bluetooth_address.trim().to_owned()
                     },
                     channel: self.send.bluetooth_channel,
-                    ble: self.send.connection_mode == 1,
+                    ble: self.send.connection_mode == MakeConnection::BluetoothLe,
                 }
             }),
             send,
@@ -6254,18 +6311,44 @@ impl StencilApp {
                 response.scroll_to_me(Some(egui::Align::TOP));
             }
         }
+        let mut model = self.send.model;
+        let models = machine_catalog::entries();
+        let _ = Select::new("Model", Bind::bound(&mut model), &models)
+            .id_salt("send-model")
+            .show(ui);
+        if self.send.model != model {
+            self.select_machine(model);
+            self.remember_machine_prefs();
+        }
+        let profile = machine_catalog::caps(model);
+        if !profile.is_some_and(machine_catalog::direct) {
+            self.offline_make_ui(ui, profile);
+            return;
+        }
         #[cfg(all(feature = "bluetooth", any(target_os = "linux", target_os = "macos")))]
-        {
+        if let Some(profile) = profile {
             let previous = self.send.connection_mode;
-            // Bluetooth Classic (RFCOMM) has a Linux transport only.
-            #[cfg(target_os = "linux")]
-            let connections = [
-                Entry::new(0, "USB"),
-                Entry::new(1, "Bluetooth LE"),
-                Entry::new(2, "Bluetooth Classic"),
-            ];
-            #[cfg(not(target_os = "linux"))]
-            let connections = [Entry::new(0, "USB"), Entry::new(1, "Bluetooth LE")];
+            let connections: Vec<_> = profile
+                .make_connections
+                .iter()
+                .copied()
+                .filter(|mode| machine_catalog::connection_supported(profile, *mode))
+                .map(|mode| {
+                    Entry::new(
+                        mode,
+                        match mode {
+                            MakeConnection::Usb => "USB",
+                            MakeConnection::BluetoothLe => "Bluetooth LE",
+                            MakeConnection::BluetoothClassic => "Bluetooth Classic",
+                        },
+                    )
+                })
+                .collect();
+            if !machine_catalog::connection_supported(profile, self.send.connection_mode)
+                && let Some(mode) = connections.first().and_then(|entry| entry.value())
+            {
+                self.send.connection_mode = *mode;
+            }
             let _ = Select::new(
                 "Connection",
                 Bind::bound(&mut self.send.connection_mode),
@@ -6279,7 +6362,7 @@ impl StencilApp {
                 self.send.summary = None;
             }
         }
-        if self.send.connection_mode == 2 {
+        if self.send.connection_mode == MakeConnection::BluetoothClassic {
             let _ = Text::new("Pair the Classic Bluetooth device in system settings; enter its Classic address and RFCOMM channel.").show(ui);
             ui.horizontal(|ui| {
                 let _ = Text::new("Bluetooth address")
@@ -6303,7 +6386,7 @@ impl StencilApp {
                 );
             });
         } else {
-            let (label, command) = if self.send.connection_mode == 1 {
+            let (label, command) = if self.send.connection_mode == MakeConnection::BluetoothLe {
                 (
                     // Linux lists the cutters paired in system settings; macOS listens
                     // for the ones advertising nearby.
@@ -6342,13 +6425,13 @@ impl StencilApp {
             )
             .id_salt("cutter-device")
             .show(ui);
-            if self.send.connection_mode == 0 && self.send.devices.len() > 1 {
+            if self.send.connection_mode == MakeConnection::Usb && self.send.devices.len() > 1 {
                 let count = self.send.devices.len();
                 let _ = Checkbox::new(Bind::bound(&mut self.send.all_cutters))
                     .label(format!("Send to all {count} cutters"))
                     .show(ui);
             }
-            if self.send.connection_mode == 0
+            if self.send.connection_mode == MakeConnection::Usb
                 && !self.send.device.is_empty()
                 && Button::new("Check status")
                     .id_salt("send-status")
@@ -6361,91 +6444,46 @@ impl StencilApp {
                 self.start_hardware(command, ui.ctx().clone());
             }
             if let Some((_, model, _)) = self.send.devices.iter().find(|d| d.0 == self.send.device)
-                && let Some(model) = stencilcraft_machine::Model::by_id(model)
+                && let Some(model) = machine_catalog::caps(model)
+                && self.send.model != model.id
             {
-                self.send.model = model;
+                // This endpoint supplied the model. Keep it selected across the profile change.
+                let device = std::mem::take(&mut self.send.device);
+                self.select_machine(&model.id);
+                self.send.device = device;
+                self.remember_machine_prefs();
             }
         }
 
         self.send_assign_ui(ui);
         Divider::horizontal().show(ui);
-        let _ = Text::new("Model").show(ui);
         if let Some(firmware) = &self.send.firmware {
             let _ = Text::new(format!("Firmware: {firmware}")).show(ui);
         }
-        if self.send.connection_mode == 2 || self.send.device.is_empty() {
-            let models: Vec<Entry<stencilcraft_machine::Model>> = MODEL_CHOICES
-                .iter()
-                .map(|(model, label)| Entry::new(*model, *label))
-                .collect();
-            let _ = Select::new("Model", Bind::bound(&mut self.send.model), &models)
-                .id_salt("send-model")
-                .show(ui);
-        } else {
-            let _ = Text::new(model_label(self.send.model)).show(ui);
-        }
-        let caps = stencilcraft_machine::DeviceRegistry::builtin().by_id(self.send.model.id());
+        let caps = machine_catalog::caps(self.send.model);
         if !mat_supported(caps, self.mat) {
             self.mat = stencilcraft_machine::Mat::None;
             self.send.summary = Some(vec![
                 "The previous mat is unavailable for this model. Select your loaded mat.".into(),
             ]);
         }
-        let mats: Vec<Entry<stencilcraft_machine::Mat>> = MAT_CHOICES
-            .iter()
-            .filter(|(mat, _)| mat_supported(caps, *mat))
-            .map(|(mat, label)| Entry::new(*mat, *label))
-            .collect();
-        let _ = Select::new("Loaded mat", Bind::bound(&mut self.mat), &mats)
-            .id_salt("send-mat")
-            .show(ui);
+        if machine_catalog::has_mats(self.send.model) {
+            let mats = machine_catalog::mat_entries(self.send.model);
+            let _ = Select::new("Loaded mat", Bind::bound(&mut self.mat), &mats)
+                .id_salt("send-mat")
+                .show(ui);
+        }
         if self.mat == stencilcraft_machine::Mat::None {
-            let _ = Text::new(
-                "Matless: backed materials only. Pop-out cardstock is not supported yet.",
-            )
-            .show(ui);
-            let _ = Text::new("Material size (mm)").show(ui);
-            let (mut width, mut height) = (
-                self.engine.doc.board.width_mm,
-                self.engine.doc.board.height_mm,
-            );
-            ui.horizontal(|ui| {
-                let _ = Text::new("Width").role(TypeRole::Label).show(ui);
-                let edit_w = NumberField::new("Width", Bind::given(Some(width)))
-                    .id_salt("send-matless-width")
-                    .range(1.0..=100000.0)
-                    .max_decimals(1)
-                    .unit("mm")
-                    .show(ui);
-                let mut changed_w = false;
-                if let Some(Some(v)) = edit_w.events.value().copied()
-                    && v.is_finite()
-                {
-                    width = v.clamp(1.0, 100000.0);
-                    changed_w = true;
-                }
-                let _ = Text::new("Length").role(TypeRole::Label).show(ui);
-                let edit_h = NumberField::new("Length", Bind::given(Some(height)))
-                    .id_salt("send-matless-height")
-                    .range(1.0..=100000.0)
-                    .max_decimals(1)
-                    .unit("mm")
-                    .show(ui);
-                let mut changed_h = false;
-                if let Some(Some(v)) = edit_h.events.value().copied()
-                    && v.is_finite()
-                {
-                    height = v.clamp(1.0, 100000.0);
-                    changed_h = true;
-                }
-                if changed_w || changed_h {
-                    self.run_command(Command::DocumentSetBoard {
-                        width_mm: width,
-                        height_mm: height,
-                    });
-                }
-            });
-            let _ = Text::new("Align the sheet with the left guide, adjust and lock the right roller so both grip the material, then load it. The page edge is shown on the canvas; roller margins are not yet shown.").show(ui);
+            if caps.is_some_and(|c| {
+                c.roll_feed && c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+            }) {
+                let _ = Text::new(
+                    "Matless: backed materials only. Pop-out cardstock is not supported yet.",
+                )
+                .show(ui);
+                let _ = Text::new("Align the sheet with the left guide, adjust and lock the right roller so both grip the material, then load it. The page edge is shown on the canvas; roller margins are not yet shown.").show(ui);
+            }
+            self.stock_size_ui(ui);
         }
         let _ = Text::new("Material").show(ui);
         let media: Vec<Entry<usize>> = (0..stencilcraft_machine::MEDIA_PRESETS.len())
@@ -6461,25 +6499,38 @@ impl StencilApp {
             self.send.speed_override = media.speed.unwrap_or(5);
         }
         ui.add_space(4.0);
-        let _ = Text::new(format!("Pressure  {}", self.send.pressure_override)).show(ui);
-        let mut pressure = f64::from(self.send.pressure_override);
-        let edit = Slider::new(Bind::given(pressure), 1.0..=33.0)
-            .label("Pressure")
-            .id_salt("send-pressure")
-            .step(1.0)
-            .show(ui);
-        if apply_edit(&mut pressure, &mut self.pressure_before, &edit.events) {
-            self.send.pressure_override = pressure as u8;
-        }
-        let _ = Text::new(format!("Speed  {}", self.send.speed_override)).show(ui);
-        let mut speed = f64::from(self.send.speed_override);
-        let edit = Slider::new(Bind::given(speed), 1.0..=30.0)
-            .label("Speed")
-            .id_salt("send-speed")
-            .step(1.0)
-            .show(ui);
-        if apply_edit(&mut speed, &mut self.speed_before, &edit.events) {
-            self.send.speed_override = speed as u8;
+        for (label, id, range, value, before) in [
+            (
+                "Pressure",
+                "send-pressure",
+                caps.and_then(|c| c.force.as_ref()),
+                &mut self.send.pressure_override,
+                &mut self.pressure_before,
+            ),
+            (
+                "Speed",
+                "send-speed",
+                caps.and_then(|c| c.speed.as_ref()),
+                &mut self.send.speed_override,
+                &mut self.speed_before,
+            ),
+        ] {
+            let Some(range) = range else { continue };
+            let Ok(min) = u8::try_from(range.min) else {
+                continue;
+            };
+            let max = u8::try_from(range.max).unwrap_or(u8::MAX);
+            *value = (*value).clamp(min, max);
+            let _ = Text::new(format!("{}  {}", i18n::t(label), *value)).show(ui);
+            let mut editing = f64::from(*value);
+            let edit = Slider::new(Bind::given(editing), f64::from(min)..=f64::from(max))
+                .label(i18n::t(label))
+                .id_salt(id)
+                .step(1.0)
+                .show(ui);
+            if apply_edit(&mut editing, before, &edit.events) {
+                *value = editing as u8;
+            }
         }
         let _ = Text::new("Action").show(ui);
         let actions = [Entry::new(false, "Cut"), Entry::new(true, "Draw with pen")];
@@ -6558,7 +6609,10 @@ impl StencilApp {
             .label("Mirror on material")
             .id_salt("send-mirror")
             .show(ui);
-        if self.send.draw
+        let supports_depth =
+            caps.is_some_and(|c| c.tools.contains(&stencilcraft_machine::ToolKind::AutoBlade));
+        if !supports_depth
+            || self.send.draw
             || self
                 .send
                 .tool
@@ -6567,7 +6621,8 @@ impl StencilApp {
         {
             self.send.set_blade_depth = false;
         }
-        if !self.send.draw
+        if supports_depth
+            && !self.send.draw
             && self.send.holder == 1
             && self
                 .send
@@ -6597,17 +6652,13 @@ impl StencilApp {
             .show(ui);
         self.send_mode_ui(ui);
         Divider::horizontal().show(ui);
-        let selected_connection = if self.send.connection_mode == 2 {
-            !self.send.bluetooth_address.trim().is_empty()
-        } else {
-            !self.send.device.is_empty()
-        };
+        let selected_connection = self.cutter_chosen();
         if selected_connection && !self.send.bbox_only {
             let _ = Text::new(
                 "Load the material and selected tool. The action applies to all visible paths.",
             )
             .show(ui);
-            let (validate_label, send_label) = if self.send.connection_mode != 0 {
+            let (validate_label, send_label) = if self.send.connection_mode != MakeConnection::Usb {
                 ("Validate Bluetooth cut", "Send cut via Bluetooth")
             } else {
                 ("Validate USB cut", "Send cut to selected USB cutter")
@@ -6643,6 +6694,9 @@ impl StencilApp {
     /// build the summary lines shown in the Send tab (always a dry run).
     pub fn encode_send_summary(&self) -> Vec<String> {
         let mut out = Vec::new();
+        let Some(caps) = machine_catalog::caps(self.send.model).filter(|c| c.encodable()) else {
+            return vec![i18n::t("This profile uses file export in Make.")];
+        };
         let paths = machine_paths(&self.engine.doc);
         if paths.is_empty() {
             out.push("no visible shapes to cut".to_string());
@@ -6662,8 +6716,8 @@ impl StencilApp {
         settings.pressure = Some(self.send.pressure_override);
         settings.speed = Some(self.send.speed_override);
         settings.mat = self.mat;
-        let program = stencilcraft_machine::encode_cut(
-            self.send.model,
+        let program = stencilcraft_machine::encode_cut_for_caps(
+            caps,
             &settings,
             &paths,
             &stencilcraft_machine::PlotOptions::default(),
@@ -6673,7 +6727,7 @@ impl StencilApp {
             "{} commands, {} bytes for {}",
             program.commands.len(),
             program.to_stream().len(),
-            model_label(self.send.model),
+            caps.name,
         ));
         if let Some((sd, sr, ed, er)) = program.bbox_mm {
             out.push(format!(
@@ -6725,7 +6779,8 @@ impl StencilApp {
         if let Some(width_mm) = self.kerf_draft {
             doc.kerf.width_mm = width_mm;
         }
-        let backdrop = mat_backdrop(self.mat);
+        let mat = machine_catalog::compatible_mat(self.send.model, self.mat);
+        let backdrop = (mat != stencilcraft_machine::Mat::None).then(|| mat_backdrop(mat));
         let full_rect = ui.available_rect_before_wrap();
         // The view lies inside the rulers' strips while they show (the canvas lays them out).
         let clip = if self.prefs.show_rulers {
@@ -6741,8 +6796,12 @@ impl StencilApp {
         if self.note_board_size(doc.board.width_mm, doc.board.height_mm) && self.view_initialized {
             view_command = Some(CanvasViewCommand::Fit);
         }
-        let extent_width = backdrop.width_mm.max(doc.board.width_mm);
-        let extent_height = backdrop.height_mm.max(doc.board.height_mm);
+        let extent_width = backdrop
+            .as_ref()
+            .map_or(doc.board.width_mm, |b| b.width_mm.max(doc.board.width_mm));
+        let extent_height = backdrop.as_ref().map_or(doc.board.height_mm, |b| {
+            b.height_mm.max(doc.board.height_mm)
+        });
         if !self.view_initialized {
             self.view
                 .fit_extent(extent_width, extent_height, clip, 24.0);
@@ -6915,13 +6974,16 @@ impl StencilApp {
                 .iter()
                 .map(|(id, (_, texture))| (*id, texture.id()))
                 .collect();
+            let physical_cut_border = machine_catalog::caps(self.send.model).is_some_and(|c| {
+                c.stock_surface == stencilcraft_machine::StockSurface::RollerCarrier
+            });
             stencilcraft_ui_egui::paint_document(
                 &painter,
                 clip,
                 paint_doc,
                 &view,
                 stencilcraft_ui_egui::CanvasLayers {
-                    backdrop: self.prefs.mat_preview.then_some(&backdrop),
+                    backdrop: backdrop.as_ref().filter(|_| self.prefs.mat_preview),
                     image_textures: &textures,
                 },
                 stencilcraft_ui_egui::CanvasOptions {
@@ -6952,7 +7014,7 @@ impl StencilApp {
                     show_selection_bounds: true,
                     theme: self.theme,
                     outline_view: self.prefs.outline_view,
-                    cut_border: self.prefs.show_cut_border,
+                    cut_border: physical_cut_border && self.prefs.show_cut_border,
                     cut_to_page_edge: self.prefs.cut_to_page_edge,
                     print_border: self.prefs.show_print_border,
                     show_dimensions: self.prefs.show_dimensions,
@@ -11117,7 +11179,7 @@ mod tests {
     #[test]
     fn the_cutter_and_material_are_remembered() {
         let mut app = StencilApp::new(None);
-        app.send.model = stencilcraft_machine::Model::Cameo5;
+        app.send.model = stencilcraft_machine::Model::Cameo5.id();
         app.send.media_index = 3;
         app.mat = stencilcraft_machine::Mat::Cameo12x24;
         app.remember_machine_prefs();
@@ -11125,12 +11187,12 @@ mod tests {
         let mut next = StencilApp::new(None);
         next.prefs = saved;
         next.restore_machine_prefs();
-        assert_eq!(next.send.model, stencilcraft_machine::Model::Cameo5);
+        assert_eq!(next.send.model, stencilcraft_machine::Model::Cameo5.id());
         assert_eq!(next.send.media_index, 3);
         assert_eq!(next.mat, stencilcraft_machine::Mat::Cameo12x24);
         next.prefs.machine_model = Some("no-such-cutter".into());
         next.restore_machine_prefs();
-        assert_eq!(next.send.model, stencilcraft_machine::Model::Cameo5);
+        assert_eq!(next.send.model, stencilcraft_machine::Model::Cameo5.id());
     }
 
     #[test]
@@ -11707,7 +11769,7 @@ mod tests {
         let baseline = app.send.summary.clone().unwrap();
         assert!(baseline.iter().any(|line| line == "TG9"));
         assert!(baseline.iter().any(|line| line == "Z60000,12000"));
-        assert!(baseline[0].contains("Cameo 4 Pro"));
+        assert!(baseline[0].contains("Silhouette CAMEO 4 Pro"));
 
         let out = frame(&ctx, &mut app, vec![], StencilApp::send_tab);
         click(
@@ -11719,9 +11781,17 @@ mod tests {
         frame(
             &ctx,
             &mut app,
-            vec![key(egui::Key::End, egui::Modifiers::NONE)],
+            vec![key(egui::Key::Home, egui::Modifiers::NONE)],
             StencilApp::send_tab,
         );
+        for _ in 0..3 {
+            frame(
+                &ctx,
+                &mut app,
+                vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+                StencilApp::send_tab,
+            );
+        }
         frame(
             &ctx,
             &mut app,
@@ -11729,7 +11799,7 @@ mod tests {
             StencilApp::send_tab,
         );
         frame(&ctx, &mut app, vec![], StencilApp::send_tab);
-        assert_eq!(app.send.model, stencilcraft_machine::Model::Portrait3);
+        assert_eq!(app.send.model, stencilcraft_machine::Model::Portrait3.id());
         let out = frame(&ctx, &mut app, vec![], StencilApp::inspector);
         click(
             &ctx,

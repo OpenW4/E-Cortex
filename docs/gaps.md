@@ -140,7 +140,8 @@ clean-room posture for studying Silhouette Studio and Cricut Design Space.
     Glyphs panel. Missing: selecting a range of letters and styling it, underline and the
     wrap bar (the craft-libs `TextSpec` has no runs or wrap width).
 20. **Replicate and nesting**: engine commands and desktop panels cover directional,
-    mirrored, array, radial and fill-page copies. Production mat planning has nesting;
+    mirrored, array, radial and fill-page copies. Production mat planning has nesting, by
+    bounding boxes or by outline (voxel) with a reported bounding-box fallback;
     an integrated desktop mat preview and hardware validation remain open.
 21. **Cut job settings**: Make offers job-wide cut/draw, tool, holder, passes, mirror, pressure, speed and AutoBlade depth; per-layer controls remain missing. cut order (none/speed/roller), interior contours first,
     closed-contour overcut and line-segment overcut exist as job settings (CLI `cut`, MCP
@@ -270,10 +271,10 @@ clean-room posture for studying Silhouette Studio and Cricut Design Space.
 45. **Templates and Guide layers**: a layer can be a guide layer (Layers panel: shown,
     never cut). Panels › Templates adds sizing backgrounds (shirts, mug wraps, card blanks, a
     tote) on a Templates guide layer. Missing: document presets ("base type").
-46. **Make-screen validation**: missing checks for each machine's limits: Smart Materials
+46. **Make-screen validation**: desktop Cricut preparation offers ordinary compatible mats,
+    their usable cut areas, and model-specific matless availability. Missing checks for each machine's limits: Smart Materials
     minimum and maximum lengths, card mats (2×2, 1×2, Joy), Print Then Cut usable area
-    and page size, and roller margins. Also missing: per-machine default load type and
-    page size, and remembering the material between mats.
+    and page size, and roller margins. Also missing: remembering the material between mats.
 47. **Upload cleanup**: Effect › Erase Colour clears a colour (connected or everywhere)
     from a placed image, and its Brush mode erases under a stroke. Missing: a Restore brush (the
     document keeps no original pixels),

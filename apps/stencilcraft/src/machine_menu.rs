@@ -7,6 +7,7 @@ use eframe::egui;
 use stencilcraft_doc::{CutStyle, Document};
 use stencilcraft_engine::{Command, Engine};
 use stencilcraft_geom::BezPath;
+use stencilcraft_machine::MakeConnection;
 
 use crate::StencilApp;
 
@@ -63,10 +64,17 @@ impl StencilApp {
 
     /// Whether a cutter is chosen in the Send tab.
     pub fn cutter_chosen(&self) -> bool {
-        if self.send.connection_mode == 2 {
+        if !crate::machine_catalog::caps(self.send.model).is_some_and(|c| {
+            crate::machine_catalog::connection_supported(c, self.send.connection_mode)
+        }) {
+            return false;
+        }
+        if self.send.connection_mode == MakeConnection::BluetoothClassic {
             !self.send.bluetooth_address.trim().is_empty()
         } else {
-            !self.send.device.is_empty()
+            self.send.devices.iter().any(|(location, model, _)| {
+                location == &self.send.device && model == self.send.model
+            })
         }
     }
 
@@ -77,7 +85,7 @@ impl StencilApp {
         };
         match action {
             MachineAction::Rescan => {
-                let command = if self.send.connection_mode == 1 {
+                let command = if self.send.connection_mode == MakeConnection::BluetoothLe {
                     stencilcraft_engine::HardwareCommand::BluetoothDevices
                 } else {
                     stencilcraft_engine::HardwareCommand::Devices

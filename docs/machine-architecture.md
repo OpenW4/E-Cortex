@@ -32,14 +32,18 @@ single-operation job the desktop app and the first CLI used.
 
 ### `Capabilities` (`capabilities.rs`, data in `crates/machine/machines.toml`)
 
-One row per machine: `protocol`, `support` (`supported` / `experimental` /
-`export-only` / `unsupported`), USB `vvvv:pppp`, `firmware` reply needle, cut
-width/length, media width, `roll_feed` (mat-free), `mats`, `tool_holders`,
-`tools`, `force`/`speed` ranges **with units** (`steps`, `mm/min`, laser `S`),
-`max_force_gf`, `bluetooth`, `regmarks`, `quad_regmarks`, `overcut`,
-`multi_pass`, `notes`. An absent value means *not publicly documented*; the
-validator treats it as "refuse" (force/speed → "set it on the panel"; cut width
-→ "pass the media size"), never as "guess".
+One row per machine: `protocol`, desktop setup/Make metadata (`stock_surface`:
+`sheet` (default) / `roller-carrier` / `work-area`; optional `preparation_mat_group`
+naming a group in `crates/layout/mat-groups.toml`; `make_export`: `vector` (default)
+/ `gcode`; `make_connections`: direct desktop transports, default none), `support`
+(`supported` / `experimental` / `export-only` / `unsupported`), USB `vvvv:pppp`,
+`firmware` reply needle, cut width/length, media width, `roll_feed` (mat-free),
+`mats`, `tool_holders`, `tools`, `force`/`speed` ranges **with units** (`steps`,
+`mm/min`, laser `S`), `max_force_gf`, `bluetooth`, `regmarks`, `quad_regmarks`,
+`overcut`, `multi_pass`, `notes`. For hardware limits and identity fields, an absent
+value means *not publicly documented*; the validator treats it as "refuse"
+(force/speed → "set it on the panel"; cut width → "pass the media size"), never as
+"guess".
 
 **Adding a model is data, not code**: add a `[[machine]]` row with an existing
 `protocol`. Users can do the same without rebuilding: `--machines my.toml`

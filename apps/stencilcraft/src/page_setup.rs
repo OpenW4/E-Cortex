@@ -19,13 +19,19 @@ use crate::{CanvasViewCommand, MAT_CHOICES, StencilApp};
 
 /// Media sizes offered, as in Silhouette's Media Size list.
 pub const MEDIA_PRESETS: &[(PagePreset, &str)] = &[
-    (PagePreset::Mat12x12, "12 × 12 in"),
-    (PagePreset::Mat12x24, "12 × 24 in"),
-    (PagePreset::Letter, "Letter (8.5 × 11 in)"),
-    (PagePreset::A4, "A4 (210 × 297 mm)"),
-    (PagePreset::JoyMat4_5x6_5, "Joy 4.5 × 6.5 in"),
-    (PagePreset::JoyMat4_5x12, "Joy 4.5 × 12 in"),
-    (PagePreset::JoyXtraMat8_5x12, "Joy Xtra 8.5 × 12 in"),
+    (PagePreset::Mat12x12, "12 × 12 in (305 × 305 mm)"),
+    (PagePreset::Mat12x24, "12 × 24 in (305 × 610 mm)"),
+    (PagePreset::Letter, "Letter, 8.5 × 11 in (216 × 279 mm)"),
+    (PagePreset::A4, "A4, 210 × 297 mm (8.3 × 11.7 in)"),
+    (
+        PagePreset::JoyMat4_5x6_5,
+        "Joy, 4.5 × 6.5 in (114 × 165 mm)",
+    ),
+    (PagePreset::JoyMat4_5x12, "Joy, 4.5 × 12 in (114 × 305 mm)"),
+    (
+        PagePreset::JoyXtraMat8_5x12,
+        "Joy Xtra, 8.5 × 12 in (216 × 305 mm)",
+    ),
     (PagePreset::Custom, "Custom"),
 ];
 

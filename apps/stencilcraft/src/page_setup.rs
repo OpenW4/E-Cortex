@@ -74,7 +74,9 @@ impl StencilApp {
             self.engine.doc.board.height_mm,
         );
         let mut preset = preset_for(width, height);
-        let before_preset = preset;
+        // The preset the chooser shows before any edit: Custom when the machine does not offer
+        // the page's size.
+        let mut shown_preset = preset;
         let (mut w, mut h) = (width, height);
         let mut landscape = width > height;
         let mut turns = self.view.quarter_turns % 4;
@@ -141,6 +143,7 @@ impl StencilApp {
                         if !media_preset_available(model, preset) {
                             preset = PagePreset::Custom;
                         }
+                        shown_preset = preset;
                         labelled(ui, "Media Size", |ui| {
                             let _ =
                                 Select::new("Media size", Bind::bound(&mut preset), &media_entries)
@@ -291,7 +294,7 @@ impl StencilApp {
         self.mat = mat;
         let constrain = prefs.constrain_media;
         let mut target = None;
-        if preset != before_preset {
+        if preset != shown_preset {
             if let Some((pw, ph)) = preset.size_mm() {
                 // Keep the page's current orientation.
                 target = Some(if landscape { (ph, pw) } else { (pw, ph) });

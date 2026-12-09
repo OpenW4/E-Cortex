@@ -778,6 +778,8 @@ impl NewDocState {
         self.choice.mat = crate::machine_catalog::compatible_mat(self.choice.model, card.mat);
         if let Some(mat) = card.preparation_mat {
             self.choice.preparation_surface = mat.to_string();
+        } else {
+            self.choice.preparation_surface.clear();
         }
         self.choice.starter = card.starter;
         if let Some(kerf) = card.kerf_mm.filter(|k| k.is_finite()) {

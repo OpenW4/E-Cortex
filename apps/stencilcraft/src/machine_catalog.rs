@@ -288,7 +288,7 @@ impl StencilApp {
         let assigned: std::collections::BTreeSet<_> = doc
             .operations
             .iter()
-            .filter(|op| !op.kind.is_guide() && (!gcode || op.visible))
+            .filter(|op| !op.kind.is_guide() && op.visible)
             .flat_map(|op| op.members.iter().copied())
             .collect();
         let total = doc.shapes().filter(|s| !s.hidden).count();
@@ -471,7 +471,15 @@ mod tests {
             "stencilcraft-machine-choice-{}",
             std::process::id()
         ));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
+        let _cleanup = Cleanup(dir.clone());
         let open_store = || SettingsStore::<UserPrefs>::open(Location::Dir(dir.clone())).0;
         let mut app = StencilApp::new(None);
         app.settings_store = Some(open_store());
@@ -504,7 +512,6 @@ mod tests {
         next.open_new_document(0);
         assert_eq!(next.send.model, selected);
         assert_eq!(next.new_doc.choice.model, selected);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -7,7 +7,7 @@ use serde::Serialize;
 
 const IN: f64 = 25.4;
 
-/// One mat size: its name and its largest cut area (not the mat's outer size).
+/// One mat size: its name, its nominal outer size and its largest cut area.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatSize {
@@ -55,12 +55,19 @@ pub struct MachineProfile {
     pub marks: MarkStyle,
 }
 
-/// Named sets of preparation mats, shared by the desktop and the layout engine.
-pub fn mat_group(id: &str) -> &'static [MatSize] {
-    type Groups = std::collections::BTreeMap<String, Vec<MatSize>>;
-    static GROUPS: std::sync::LazyLock<Result<Groups, toml::de::Error>> =
+type MatGroups = std::collections::BTreeMap<String, Vec<MatSize>>;
+
+pub(crate) fn mat_groups() -> &'static Result<MatGroups, toml::de::Error> {
+    static GROUPS: std::sync::LazyLock<Result<MatGroups, toml::de::Error>> =
         std::sync::LazyLock::new(|| toml::from_str(include_str!("../mat-groups.toml")));
-    GROUPS
+    &GROUPS
+}
+
+/// Named sets of preparation mats, shared by the desktop and the layout engine. An unparsable
+/// file or an unknown group yields no mats; the tests below fail when either happens for a
+/// built-in group.
+pub fn mat_group(id: &str) -> &'static [MatSize] {
+    mat_groups()
         .as_ref()
         .ok()
         .and_then(|groups| groups.get(id))

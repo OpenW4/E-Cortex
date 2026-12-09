@@ -232,7 +232,8 @@ CLI:
 ## Desktop preparation profiles
 
 New Document, Page Setup, and Make select built-in profiles by their stable registry IDs.
-Fresh desktop preferences start in Design only. Make offers the transports compiled into
+Fresh desktop preferences start in Design only. Choosing a machine saves it for the next
+session immediately, including when you close New Document without creating a file. Make offers the transports compiled into
 the application and documented for the selected profile. Profiles without a desktop
 transport use file export. Grbl offers G-code. Plotters and Cricut offer SVG/DXF.
 These vector exports include paths assigned to non-guide operations. Make reports path

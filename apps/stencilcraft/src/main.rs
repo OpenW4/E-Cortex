@@ -4414,7 +4414,13 @@ impl StencilApp {
     }
 
     pub fn new_document_dialog(&mut self, parent: &mut egui::Ui) {
+        let previous_model = self.new_doc.choice.model;
         let created = self.new_doc.show(parent, &self.prefs.recent_new);
+        // Machine selection is an application preference. The document options stay in the dialog.
+        if self.new_doc.choice.model != previous_model {
+            self.select_machine(self.new_doc.choice.model);
+            self.remember_machine_prefs();
+        }
         if std::mem::take(&mut self.new_doc.save_requested) {
             let preset = self.new_doc.choice.recent();
             self.prefs.saved_new.retain(|p| p.name != preset.name);
@@ -6399,12 +6405,13 @@ impl StencilApp {
             }
             if let Some((_, model, _)) = self.send.devices.iter().find(|d| d.0 == self.send.device)
                 && let Some(model) = machine_catalog::caps(model)
+                && self.send.model != model.id
             {
-                if self.send.model != model.id {
-                    self.send.firmware = None;
-                    self.send.set_blade_depth = false;
-                }
-                self.send.model = &model.id;
+                // This endpoint supplied the model. Keep it selected across the profile change.
+                let device = std::mem::take(&mut self.send.device);
+                self.select_machine(&model.id);
+                self.send.device = device;
+                self.remember_machine_prefs();
             }
         }
 

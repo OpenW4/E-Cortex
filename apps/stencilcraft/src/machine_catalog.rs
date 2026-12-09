@@ -461,6 +461,52 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn new_document_remembers_the_machine_on_disk_before_create_or_close() {
+        use crate::UserPrefs;
+        use craft_settings::{Location, SettingsStore};
+        use egui::accesskit::Role;
+        let dir = std::env::temp_dir().join(format!(
+            "stencilcraft-machine-choice-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let open_store = || SettingsStore::<UserPrefs>::open(Location::Dir(dir.clone())).0;
+        let mut app = StencilApp::new(None);
+        app.settings_store = Some(open_store());
+        app.open_new_document(0);
+        let original = app.engine.doc.clone();
+        let mut h = Harness::builder()
+            .with_size([1200.0, 1000.0])
+            .with_context_setup(|ctx| crate::framework::install_headless(ctx).unwrap())
+            .build_ui_state(|ui, app| app.new_document_dialog(ui), app);
+        h.run();
+        h.get_by_role_and_label(Role::ComboBox, "Machine").click();
+        h.run();
+        h.key_press(egui::Key::End);
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        let selected = h.state().new_doc.choice.model;
+        assert_eq!(h.state().send.model, selected);
+        assert_ne!(selected, stencilcraft_machine::Model::Cameo4Pro.id());
+        assert!(h.state().new_doc.open);
+        assert_eq!(open_store().get().machine_model.as_deref(), Some(selected));
+        h.key_press(egui::Key::Escape);
+        h.run();
+        assert!(!h.state().new_doc.open);
+        assert_eq!(h.state().engine.doc, original);
+        drop(h);
+        let mut next = StencilApp::new(None);
+        next.prefs = open_store().get().clone();
+        next.restore_machine_prefs();
+        next.open_new_document(0);
+        assert_eq!(next.send.model, selected);
+        assert_eq!(next.new_doc.choice.model, selected);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn make_offers_svg_and_applies_a_cricut_cut_area_only_on_request() {
         let mut app = StencilApp::new(None);

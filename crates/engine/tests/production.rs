@@ -602,6 +602,14 @@ fn stroke_width_roundtrips_as_artwork_without_changing_production() {
     for op in &mut engine.doc.operations {
         op.members.retain(|id| *id != b);
     }
+    for layer in &mut engine.doc.layers {
+        layer.members.retain(|id| *id != b);
+    }
+    let mut guide = engine.doc.operations[0].clone();
+    guide.id = engine.doc.next_operation_id();
+    guide.kind = stencilcraft_doc::OperationKind::Guide;
+    guide.members = vec![a];
+    engine.doc.operations.push(guide);
     let before = engine.doc.clone();
     let cut_svg = stencilcraft_svg::export(&before).unwrap();
     let set = |engine: &mut Engine, ids: &[u64], width: Option<f64>| {

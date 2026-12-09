@@ -102,6 +102,16 @@ impl LengthUnit {
         LengthUnit::Inches,
     ];
 
+    /// The shared unit used by rulers and editable length fields.
+    pub fn kind(self) -> craft_ui::runtime::env::UnitKind {
+        use craft_ui::runtime::env::UnitKind;
+        match self {
+            Self::Millimetres => UnitKind::Millimetres,
+            Self::Centimetres => UnitKind::Centimetres,
+            Self::Inches => UnitKind::Inches,
+        }
+    }
+
     /// Units per millimetre.
     pub fn per_mm(self) -> f64 {
         match self {
@@ -945,6 +955,7 @@ pub fn paint_document(
     }
 
     // Shapes: flatten and convert each polyline to screen space.
+    let canvas_view = view.to_canvas_view(clip);
     for layer in &doc.layers {
         if !layer.visible {
             continue;
@@ -992,7 +1003,7 @@ pub fn paint_document(
             if !options.kerf_preview
                 && let Some(mm) = shape.production.stroke_width_mm
             {
-                width = mm as f32 * view.zoom;
+                width = canvas_view.map_vec(kurbo::Vec2::new(mm, 0.0)).length();
             }
             if options.outline_view {
                 width = 1.0;

@@ -6681,7 +6681,6 @@ impl StencilApp {
         };
         use craft_ui::canvas_controls::Guides;
         use craft_ui::contract::ShowContainer as _;
-        use craft_ui::runtime::env::UnitKind;
         let mut doc = self.engine.doc.clone();
         if let Some(width_mm) = self.kerf_draft {
             doc.kerf.width_mm = width_mm;
@@ -6730,11 +6729,7 @@ impl StencilApp {
         let view = self.view;
         let canvas_view = self.view.to_canvas_view(clip);
         let length_unit = stencilcraft_ui_egui::length_unit();
-        let unit_kind = match length_unit {
-            stencilcraft_ui_egui::LengthUnit::Millimetres => UnitKind::Millimetres,
-            stencilcraft_ui_egui::LengthUnit::Centimetres => UnitKind::Centimetres,
-            stencilcraft_ui_egui::LengthUnit::Inches => UnitKind::Inches,
-        };
+        let unit_kind = length_unit.kind();
         // The canvas publishes the units to its rulers, guides, node overlay and selection box.
         let mm_units = RulerText::new(
             craft_behavior::RulerUnits::new(

@@ -6,6 +6,7 @@ use craft_theme::{ControlSize, Srgba, TypeRole};
 use craft_ui::choice::Swatch;
 use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft_ui::display::Text;
+use craft_ui::runtime::env::{LengthUnits, UnitKind};
 use craft_ui::sections::Panel;
 use craft_ui::text::{NumberField, TextField};
 use eframe::egui;
@@ -97,21 +98,17 @@ impl StencilApp {
         let first = widths.next().flatten();
         let mixed = widths.any(|width| width != first);
         let unit = stencilcraft_ui_egui::length_unit();
-        let per = unit.per_mm();
+        let units = LengthUnits::new(UnitKind::Millimetres, unit.kind(), 96.0);
         let label = crate::i18n::t("Stroke width");
         let _ = Text::new(label.clone()).role(TypeRole::Label).show(ui);
-        let edit = NumberField::new(
-            label,
-            Bind::given(first.filter(|_| !mixed).map(|mm| mm * per)),
-        )
-        .id_salt("artwork-stroke-width")
-        .mixed_word(mixed)
-        .automatic(!mixed)
-        .range(0.0..=stencilcraft_doc::canvas::MAX_STROKE_MM * per)
-        .unit(unit.symbol().to_owned())
-        .max_decimals(unit.decimals().saturating_add(1))
-        .enabled(!self.selected_shapes.is_empty())
-        .show(ui);
+        let edit = NumberField::length(label, Bind::given(first.filter(|_| !mixed)), units)
+            .id_salt("artwork-stroke-width")
+            .mixed_word(mixed)
+            .automatic(!mixed)
+            .range(0.0..=stencilcraft_doc::canvas::MAX_STROKE_MM)
+            .max_decimals(unit.decimals().saturating_add(1))
+            .enabled(!self.selected_shapes.is_empty())
+            .show(ui);
         let reset = button(
             ui,
             &crate::i18n::t("Use default hairline"),
@@ -120,10 +117,7 @@ impl StencilApp {
         let change = if reset {
             Some(None)
         } else {
-            edit.events
-                .value()
-                .copied()
-                .map(|value| value.map(|shown| shown / per))
+            edit.events.value().copied()
         };
         if let Some(width_mm) = change {
             self.run_command(Command::Production(ProductionCommand::SetStrokeWidth {

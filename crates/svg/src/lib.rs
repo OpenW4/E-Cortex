@@ -167,7 +167,7 @@ fn document_elements(
                     style.push_str(&format!("stroke:{line};"));
                 }
                 if let Some(mm) = shape.production.stroke_width_mm {
-                    style.push_str(&format!("stroke-width:{mm};"));
+                    attributes.push(artwork_width_attribute(mm));
                 }
                 if !style.is_empty() {
                     attributes.push(SvgAttribute::text("style", style));
@@ -202,6 +202,12 @@ fn document_elements(
     elements
 }
 
+// The shared writer's numeric attributes round to three decimals. Stroke widths
+// can be smaller; pass the round-trip decimal to its escaped attribute writer.
+fn artwork_width_attribute(mm: f64) -> SvgAttribute {
+    SvgAttribute::text("stroke-width", mm.to_string())
+}
+
 /// The board at actual size with its artwork paths and placed images. Appearance
 /// is independent of the production operation assigned to a path.
 pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
@@ -219,12 +225,17 @@ pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
         })
         .collect();
     let parents = doc.group_parent_map();
-    let guides: BTreeSet<_> = doc
+    let mut guides: BTreeSet<_> = doc
         .operations
         .iter()
         .filter(|op| op.kind.is_guide())
         .flat_map(|op| op.members.iter().copied())
         .collect();
+    for op in doc.operations.iter().filter(|op| !op.kind.is_guide()) {
+        for id in &op.members {
+            guides.remove(id);
+        }
+    }
     let shapes: HashMap<_, _> = doc.shapes().map(|shape| (shape.id, shape)).collect();
     let layered: BTreeSet<_> = doc
         .layers
@@ -258,10 +269,7 @@ pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
             SvgAttribute::text("fill", paint(production.fill_color.as_deref(), "none")),
             SvgAttribute::text("fill-rule", "evenodd"),
             SvgAttribute::text("stroke", paint(production.line_color.as_deref(), "#000000")),
-            SvgAttribute::text(
-                "stroke-width",
-                production.stroke_width_mm.unwrap_or(0.25).to_string(),
-            ),
+            artwork_width_attribute(production.stroke_width_mm.unwrap_or(0.25)),
         ];
         let chain = stencilcraft_doc::canvas::group_chain_in(&parents, GroupChild::Shape(shape.id));
         append_grouped(
@@ -443,7 +451,10 @@ pub fn export_print_sheet(
     // Paths are filled black by default in SVG: an uncoloured cut line must not print as a
     // solid shape. Inline colours (fills, line colours) win over these rules.
     let lines = if print_cut_lines {
-        ".stencilcraft-cut, .stencilcraft-engrave { fill: none; stroke: #000000; stroke-width: 0.25; }"
+        concat!(
+            ".stencilcraft-cut, .stencilcraft-engrave { fill: none; stroke: #000000; }\n",
+            "g.stencilcraft-cut, g.stencilcraft-engrave { stroke-width: 0.25; }"
+        )
     } else {
         ".stencilcraft-cut, .stencilcraft-engrave { fill: none; stroke: none; }"
     };
@@ -1103,7 +1114,7 @@ mod print_tests {
         let sheet = export_print_and_cut(&doc).expect("sheet");
         assert!(sheet.contains("fill:#ff0000;fill-rule:evenodd;"), "{sheet}");
         assert!(!sheet.contains("not a colour"));
-        assert!(sheet.contains("stroke-width:1.125;"));
+        assert!(sheet.contains("stroke-width=\"1.125\""));
         let plain = export(&doc).expect("svg");
         assert!(
             !plain.contains("fill:#ff0000"),

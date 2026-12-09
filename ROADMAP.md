@@ -99,6 +99,12 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-09 — `--control` answers a new `ui.find` method: it names one control of the
+  real window by accessible name, role and ancestor, and returns its rect in window points,
+  whether it is enabled and focused, and its state fields. It is served by `craft-automation`
+  from the AccessKit tree the window keeps only while the control port is on; JSON-RPC
+  notifications and invalid requests get no reply.
+  Measured: `cargo xtask ci`.
 - 2026-12-09 — New Document offers seven stamp blank sizes in millimetres under Stamps.
   Landscape and portrait use the existing orientation control. These presets size the
   artwork only. [Blank dimensions](https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-)

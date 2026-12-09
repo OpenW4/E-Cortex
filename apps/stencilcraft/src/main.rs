@@ -2404,7 +2404,9 @@ impl StencilApp {
         if let Some(port) = self.control_port {
             let ctx = cc.egui_ctx.clone();
             self.control_jobs = control::serve(port, move || ctx.request_repaint());
-            control_access::install(&cc.egui_ctx);
+            if self.control_jobs.is_some() {
+                control_access::install(&cc.egui_ctx);
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

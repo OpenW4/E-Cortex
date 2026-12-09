@@ -1464,6 +1464,14 @@ fn send_mode(app: &StencilApp, label: &str, mode: crate::send_modes::SendMode) -
 }
 
 fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
+    let caps = crate::machine_catalog::caps(app.send.model);
+    let direct = caps.is_some_and(crate::machine_catalog::direct);
+    if !direct {
+        return vec![
+            item("Make…", A::ShowSend).shortcut(kbd(CMD, Key::L)).into(),
+            item("Page Setup…", A::ShowPanel(P::PageSetup)).into(),
+        ];
+    }
     vec![
         item("Send…", A::ShowSend).shortcut(kbd(CMD, Key::L)).into(),
         item(
@@ -1492,6 +1500,7 @@ fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
             "Load Type",
             vec![
                 item("On Mat", A::LoadOnMat(true))
+                    .enabled(crate::machine_catalog::has_mats(app.send.model))
                     .radio(app.mat != stencilcraft_machine::Mat::None)
                     .into(),
                 item("Without Mat / Roll", A::LoadOnMat(false))

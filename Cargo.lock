@@ -6268,6 +6268,7 @@ dependencies = [
  "stencilcraft-geom",
  "stencilcraft-import",
  "stencilcraft-kerf",
+ "stencilcraft-layout",
  "stencilcraft-machine",
  "stencilcraft-mcp",
  "stencilcraft-raster",

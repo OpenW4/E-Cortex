@@ -229,6 +229,30 @@ CLI:
   writes the stream; `--device usb[:BUS-ADDR]` or `--device /dev/ttyUSB0` performs
   the real send (the deliberate step; build with the matching feature).
 
+## Desktop preparation profiles
+
+New Document, Page Setup, and Make select built-in profiles by their stable registry IDs.
+Fresh desktop preferences start in Design only. Make offers the transports compiled into
+the application and documented for the selected profile. Profiles without a desktop
+transport use file export. Grbl offers G-code. Plotters and Cricut offer SVG/DXF.
+These vector exports include paths assigned to non-guide operations. Make reports path
+coverage and omits images. Set the page to the stock or work area you actually have.
+
+Ordinary Cricut adhesive mats are preparation surfaces. The chooser gives their nominal
+size and usable cutting area. Selecting a mat keeps the page and artwork in place.
+**Use cut area as page size** changes the page only. Joy and Joy Xtra have different
+mats. Maker and Explore use 12 × 12 or 12 × 24 in mats. Venture uses 24 × 12 or
+24 × 28 in mats. Matless preparation requires compatible material and a supporting
+model. The original Maker and Explore Air 2 require a mat. Card mats, adhesive-grip
+variants, machine-specific registration, and matless feed validation are outside this
+desktop preparation workflow.
+
+Source dimensions and load types are in the manufacturer’s
+[material loading table](https://help.cricut.com/hc/en-us/articles/360009504333-How-to-change-the-mat-or-material-size-in-Design-Space),
+[Joy guide](https://help.cricut.com/hc/en-us/articles/360042981173-Cricut-Joy-Quick-Start-Guide),
+[Joy Xtra guide](https://help.cricut.com/hc/en-us/articles/26308155935895-Cricut-Joy-Xtra-Quick-Start-Guide),
+and [Venture guide](https://help.cricut.com/hc/en-us/articles/15863937671319-Cricut-Venture-Quick-Start-Guide).
+
 ## Cricut
 
 **Not implemented, deliberately.** Cricut machines (Joy, Explore, Maker, Venture…)

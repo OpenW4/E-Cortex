@@ -270,7 +270,8 @@ clean-room posture for studying Silhouette Studio and Cricut Design Space.
 45. **Templates and Guide layers**: a layer can be a guide layer (Layers panel: shown,
     never cut). Panels › Templates adds sizing backgrounds (shirts, mug wraps, card blanks, a
     tote) on a Templates guide layer. Missing: document presets ("base type").
-46. **Make-screen validation**: missing checks for each machine's limits: Smart Materials
+46. **Make-screen validation**: desktop Cricut preparation offers ordinary compatible mats,
+    their usable cut areas, and model-specific matless availability. Missing checks for each machine's limits: Smart Materials
     minimum and maximum lengths, card mats (2×2, 1×2, Joy), Print Then Cut usable area
     and page size, and roller margins. Also missing: per-machine default load type and
     page size, and remembering the material between mats.

@@ -30,6 +30,13 @@ pub const MAX_SIDE_MM: f64 = 10_000.0;
 pub const MAX_RECENT: usize = 8;
 /// Saved presets kept.
 pub const MAX_SAVED: usize = 40;
+/// The mark starter uses the desktop cutter registration layout.
+fn mark_starter_available(model: &str) -> bool {
+    model == crate::machine_catalog::DESIGN_ONLY
+        || crate::machine_catalog::caps(model)
+            .is_some_and(|c| c.regmarks && c.protocol.is_silhouette())
+}
+
 /// Greatest kerf the dialog sets, millimetres (the options bar's range).
 const MAX_KERF_MM: f64 = 2.0;
 
@@ -367,6 +374,34 @@ pub const CATEGORIES: &[Category] = &[
     },
 ];
 
+/// Portable stock sizes, independent of a carrier mat or a machine's travel.
+const STOCK: &[Preset] = &[
+    mm(
+        "stock-a4",
+        "A4 sheet",
+        210.0,
+        297.0,
+        Mat::None,
+        Thumb::Blank,
+    ),
+    mm(
+        "stock-a3",
+        "A3 sheet",
+        297.0,
+        420.0,
+        Mat::None,
+        Thumb::Blank,
+    ),
+    mm(
+        "stock-square",
+        "Square sheet",
+        300.0,
+        300.0,
+        Mat::None,
+        Thumb::Blank,
+    ),
+];
+
 /// Recent's fallback cards when nothing has been created yet.
 const RECENT_DEFAULTS: &[Preset] = &[
     inches(
@@ -446,6 +481,7 @@ pub enum Orientation {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub title: String,
+    pub preparation_mat: Option<&'static str>,
     pub width_mm: f64,
     pub height_mm: f64,
     pub mat: Mat,
@@ -457,6 +493,7 @@ pub struct Card {
 impl From<&Preset> for Card {
     fn from(p: &Preset) -> Self {
         Card {
+            preparation_mat: None,
             title: crate::i18n::t(p.name),
             width_mm: p.width_mm,
             height_mm: p.height_mm,
@@ -471,6 +508,7 @@ impl From<&Preset> for Card {
 impl From<&RecentDoc> for Card {
     fn from(r: &RecentDoc) -> Self {
         Card {
+            preparation_mat: None,
             title: r.name.clone(),
             width_mm: r.width_mm,
             height_mm: r.height_mm,
@@ -496,7 +534,8 @@ pub struct Choice {
     pub height_mm: f64,
     pub units: Units,
     pub mat: Mat,
-    pub model: Model,
+    pub model: &'static str,
+    pub preparation_surface: String,
     pub kerf_mm: f64,
     pub starter: Starter,
 }
@@ -509,7 +548,8 @@ impl Default for Choice {
             height_mm: 150.0,
             units: Units::Millimetres,
             mat: Mat::CameoPro24x24,
-            model: Model::Cameo4Pro,
+            model: Model::Cameo4Pro.id(),
+            preparation_surface: String::new(),
             kerf_mm: 0.0,
             starter: Starter::Nothing,
         }
@@ -648,7 +688,7 @@ pub struct NewDocState {
 
 impl NewDocState {
     /// Opens on `tab` with the current kerf, machine and mat.
-    pub fn open(&mut self, tab: usize, kerf_mm: f64, mat: Mat, model: Model) {
+    pub fn open(&mut self, tab: usize, kerf_mm: f64, mat: Mat, model: &'static str) {
         self.open = true;
         self.tab = tab.min(CATEGORIES.len());
         self.selected = None;
@@ -657,13 +697,45 @@ impl NewDocState {
         } else {
             0.0
         };
-        self.choice.mat = mat;
+        self.choice.mat = crate::machine_catalog::compatible_mat(model, mat);
         self.choice.model = model;
     }
 
     /// The open tab's cards. Recent lists remembered sizes (the valid ones), then the defaults.
     pub fn cards(&self, recent: &[RecentDoc]) -> Vec<Card> {
         if let Some(category) = self.tab.checked_sub(1).and_then(|i| CATEGORIES.get(i)) {
+            if category.id == "mats" {
+                let mats = stencilcraft_layout::machines::preparation_mats(self.choice.model);
+                if !mats.is_empty() {
+                    return mats
+                        .iter()
+                        .map(|m| Card {
+                            title: format!("{} in", m.name.replace('x', " × ")),
+                            width_mm: m.width_mm,
+                            height_mm: m.length_mm,
+                            mat: Mat::None,
+                            preparation_mat: Some(m.name),
+                            thumb: Thumb::Blank,
+                            kerf_mm: None,
+                            starter: Starter::Nothing,
+                        })
+                        .collect();
+                }
+                if !crate::machine_catalog::has_mats(self.choice.model) {
+                    return STOCK.iter().map(Card::from).collect();
+                }
+                return category
+                    .presets
+                    .iter()
+                    .filter(|preset| {
+                        crate::mat_supported(
+                            crate::machine_catalog::caps(self.choice.model),
+                            preset.mat,
+                        )
+                    })
+                    .map(Card::from)
+                    .collect();
+            }
             return category.presets.iter().map(Card::from).collect();
         }
         let ok = |r: &&RecentDoc| Choice::side_ok(r.width_mm) && Choice::side_ok(r.height_mm);
@@ -673,7 +745,23 @@ impl NewDocState {
             kerf_mm: None,
             ..Card::from(r)
         }));
-        cards.extend(RECENT_DEFAULTS.iter().map(Card::from));
+        let defaults = if crate::machine_catalog::has_mats(self.choice.model) {
+            RECENT_DEFAULTS
+        } else {
+            STOCK
+        };
+        cards.extend(
+            defaults
+                .iter()
+                .filter(|p| {
+                    !matches!(p.thumb, Thumb::Mat)
+                        || crate::mat_supported(
+                            crate::machine_catalog::caps(self.choice.model),
+                            p.mat,
+                        )
+                })
+                .map(Card::from),
+        );
         cards
     }
 
@@ -682,7 +770,10 @@ impl NewDocState {
         self.selected = Some(index);
         self.choice.width_mm = card.width_mm;
         self.choice.height_mm = card.height_mm;
-        self.choice.mat = card.mat;
+        self.choice.mat = crate::machine_catalog::compatible_mat(self.choice.model, card.mat);
+        if let Some(mat) = card.preparation_mat {
+            self.choice.preparation_surface = mat.to_string();
+        }
         self.choice.starter = card.starter;
         if let Some(kerf) = card.kerf_mm.filter(|k| k.is_finite()) {
             self.choice.kerf_mm = kerf.clamp(0.0, MAX_KERF_MM);
@@ -716,6 +807,22 @@ impl NewDocState {
     }
 
     fn body(&mut self, ui: &mut Ui, recent: &[RecentDoc]) {
+        let previous = self.choice.model;
+        caption(ui, "Machine");
+        let model_entries = crate::machine_catalog::entries();
+        let _ = Select::new(
+            "Machine",
+            Bind::bound(&mut self.choice.model),
+            &model_entries,
+        )
+        .id_salt("new-document-machine")
+        .show(ui);
+        if previous != self.choice.model {
+            self.choice.mat =
+                crate::machine_catalog::compatible_mat(self.choice.model, self.choice.mat);
+            self.choice.preparation_surface.clear();
+            self.selected = None;
+        }
         let nd = &ND;
         let row = GAP_ROW;
         let grid_width = nd.card_columns as f32 * nd.card[0]
@@ -743,8 +850,26 @@ impl NewDocState {
     /// The category tabs. The old `Interactive` roving stop is gone at the pin, so each tab is
     /// a plain focusable egui response (Tab moves between them; no arrow-key roving).
     fn tab_strip(&mut self, ui: &mut Ui) {
+        let hidden_tab = CATEGORIES
+            .iter()
+            .position(|c| c.id == "print-cut")
+            .map(|i| i + 1)
+            .filter(|_| !mark_starter_available(self.choice.model));
+        if hidden_tab == Some(self.tab) {
+            self.tab = 0;
+            self.selected = None;
+        }
         let titles: Vec<&str> = std::iter::once("Recent")
-            .chain(CATEGORIES.iter().map(|c| c.title))
+            .chain(CATEGORIES.iter().map(|c| {
+                if c.id == "mats"
+                    && !crate::machine_catalog::has_mats(self.choice.model)
+                    && stencilcraft_layout::machines::preparation_mats(self.choice.model).is_empty()
+                {
+                    "Stock sizes"
+                } else {
+                    c.title
+                }
+            }))
             .collect();
         let ids: Vec<Id> = (0..titles.len())
             .map(|i| ui.scope_id().with(("new-document-tab", i)))
@@ -754,6 +879,9 @@ impl NewDocState {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = GAP_SECTION;
             for (i, (title, id)) in titles.iter().zip(&ids).enumerate() {
+                if hidden_tab == Some(i) {
+                    continue;
+                }
                 let on = i == self.tab;
                 let color = if on {
                     ui.visuals().text_color()
@@ -991,27 +1119,32 @@ impl NewDocState {
             choice.set_orientation(orientation);
         }
 
-        caption(ui, "Cutting Mat");
-        let mat_entries: Vec<_> = crate::MAT_CHOICES
-            .iter()
-            .map(|(mat, label)| Entry::new(*mat, *label))
-            .collect();
-        let _ = Select::new("Cutting Mat", Bind::bound(&mut choice.mat), &mat_entries)
-            .id_salt("new-document-mat")
-            .show(ui);
+        choice.mat = crate::machine_catalog::compatible_mat(choice.model, choice.mat);
+        if crate::machine_catalog::has_mats(choice.model) {
+            caption(ui, "Cutting Mat");
+            let mat_entries = crate::machine_catalog::mat_entries(choice.model);
+            let _ = Select::new("Cutting Mat", Bind::bound(&mut choice.mat), &mat_entries)
+                .id_salt("new-document-mat")
+                .show(ui);
+        }
 
-        caption(ui, "Machine");
-        let model_entries: Vec<_> = crate::MODEL_CHOICES
-            .iter()
-            .map(|(model, label)| Entry::new(*model, *label))
-            .collect();
-        let _ = Select::new("Machine", Bind::bound(&mut choice.model), &model_entries)
-            .id_salt("new-document-machine")
-            .show(ui);
-
+        if let Some((w, h)) = crate::machine_catalog::prep_controls(
+            ui,
+            choice.model,
+            &mut choice.preparation_surface,
+            (choice.width_mm, choice.height_mm),
+        ) {
+            choice.width_mm = w;
+            choice.height_mm = h;
+        }
         caption(ui, "Starts with");
+        let print_marks = mark_starter_available(choice.model);
+        if !print_marks && choice.starter == Starter::PrintMarks {
+            choice.starter = Starter::Nothing;
+        }
         let starter_entries: Vec<_> = STARTERS
             .iter()
+            .filter(|(starter, _)| *starter != Starter::PrintMarks || print_marks)
             .map(|(starter, label)| Entry::new(*starter, *label))
             .collect();
         let _ = Select::new(
@@ -1267,7 +1400,7 @@ mod tests {
     fn picking_a_card_fills_details_and_keeps_the_name() {
         let mut state = NewDocState::default();
         state.choice.name = "Poster".into();
-        state.open(5, 0.0, Mat::None, Model::Cameo4);
+        state.open(5, 0.0, Mat::None, Model::Cameo4.id());
         let cards = state.cards(&[]);
         let card = cards.first().unwrap();
         state.pick(0, card);
@@ -1275,7 +1408,7 @@ mod tests {
         assert_eq!(state.choice.name, "Poster");
         assert_eq!(state.choice.width_mm, card.width_mm);
         assert_eq!(state.choice.kerf_mm, 0.15);
-        assert_eq!(state.choice.model, Model::Cameo4);
+        assert_eq!(state.choice.model, Model::Cameo4.id());
     }
 
     #[test]

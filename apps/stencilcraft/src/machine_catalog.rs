@@ -1,0 +1,418 @@
+//! Desktop profile selection uses the same stable IDs and capabilities as the machine registry.
+use crate::i18n;
+use crate::{StencilApp, TopMenuAction};
+use craft_theme::TypeRole;
+use craft_ui::contract::{Bind, Entry, Props as _, Show as _};
+use craft_ui::text::NumberField;
+use craft_ui::{buttons::Button, display::Text, pickers::Select};
+use eframe::egui;
+use stencilcraft_engine::Command;
+
+pub const DESIGN_ONLY: &str = "design-only";
+use stencilcraft_machine::{Capabilities, DeviceRegistry};
+
+pub fn caps(id: &str) -> Option<&'static Capabilities> {
+    DeviceRegistry::builtin().by_id(id)
+}
+
+pub fn entries() -> Vec<Entry<&'static str>> {
+    std::iter::once(Entry::new(DESIGN_ONLY, i18n::t("Design only")))
+        .chain(
+            DeviceRegistry::builtin()
+                .machines()
+                .iter()
+                .map(|machine| Entry::new(machine.id.as_str(), machine.name.clone())),
+        )
+        .collect()
+}
+
+/// A catalog encoder alone does not provide a desktop transport.
+pub fn connection_supported(machine: &Capabilities, mode: u8) -> bool {
+    machine.encodable()
+        && match mode {
+            0 => {
+                cfg!(all(feature = "usb", not(target_arch = "wasm32")))
+                    && machine.usb_ids().is_some()
+            }
+            1 => {
+                cfg!(all(
+                    feature = "bluetooth",
+                    any(target_os = "macos", target_os = "linux")
+                )) && machine.bluetooth == Some(true)
+                    && machine.firmware.is_some()
+            }
+            2 => {
+                cfg!(all(feature = "bluetooth", target_os = "linux"))
+                    && machine.bluetooth == Some(true)
+                    && machine.firmware.is_some()
+            }
+            _ => false,
+        }
+}
+
+pub fn direct(machine: &Capabilities) -> bool {
+    (0..=2).any(|mode| connection_supported(machine, mode))
+}
+
+pub fn stock_label(id: &str) -> &'static str {
+    match caps(id) {
+        Some(c) if c.protocol == stencilcraft_machine::ProtocolId::Gcode => "Work area (mm)",
+        Some(c) if c.roll_feed => "Sheet or roll size (mm)",
+        _ => "Sheet size (mm)",
+    }
+}
+
+pub fn has_mats(id: &str) -> bool {
+    caps(id).is_some_and(|c| c.protocol.is_silhouette() && !c.mats.is_empty())
+}
+
+pub fn compatible_mat(id: &str, mat: stencilcraft_machine::Mat) -> stencilcraft_machine::Mat {
+    if crate::mat_supported(caps(id), mat) {
+        mat
+    } else {
+        stencilcraft_machine::Mat::None
+    }
+}
+
+pub fn mat_entries(id: &str) -> Vec<Entry<stencilcraft_machine::Mat>> {
+    let machine = caps(id);
+    crate::MAT_CHOICES
+        .iter()
+        .filter(|(mat, _)| crate::mat_supported(machine, *mat))
+        .map(|(mat, label)| Entry::new(*mat, *label))
+        .collect()
+}
+
+/// Current preparation choice. A matless choice is available only when the exact machine supports it.
+pub fn prep_choice(model: &str, wanted: &str) -> Option<&'static str> {
+    let mats = stencilcraft_layout::machines::preparation_mats(model);
+    let first = mats.first()?;
+    if wanted == "matless" && caps(model).is_some_and(|c| c.roll_feed) {
+        return Some("matless");
+    }
+    Some(mats.iter().find(|m| m.name == wanted).unwrap_or(first).name)
+}
+
+/// A preparation mat belongs to the file workflow. Only an explicit button press changes the page.
+pub fn prep_controls(
+    ui: &mut egui::Ui,
+    model: &str,
+    saved: &mut String,
+    board: (f64, f64),
+) -> Option<(f64, f64)> {
+    let mut choice = prep_choice(model, saved)?;
+    let mats = stencilcraft_layout::machines::preparation_mats(model);
+    let mut choices: Vec<_> = mats
+        .iter()
+        .map(|m| {
+            Entry::new(
+                m.name,
+                format!(
+                    "{} in ({:.2} × {:.2} mm)",
+                    m.name.replace('x', " × "),
+                    m.nominal_width_mm,
+                    m.nominal_length_mm
+                ),
+            )
+        })
+        .collect();
+    if caps(model).is_some_and(|c| c.roll_feed) {
+        choices.push(Entry::new(
+            "matless",
+            i18n::t("Matless compatible material"),
+        ));
+    }
+    let _ = Text::new(i18n::t("Preparation surface")).show(ui);
+    let _ = Select::new(
+        i18n::t("Preparation surface"),
+        Bind::bound(&mut choice),
+        &choices,
+    )
+    .id_salt("prep-surface")
+    .show(ui);
+    if saved != choice {
+        *saved = choice.to_owned();
+    }
+    let mat = mats.iter().find(|mat| mat.name == choice)?;
+    let label = i18n::fill(
+        "Usable cut area {width} × {height} mm",
+        &[
+            ("width", &format!("{:.2}", mat.width_mm)),
+            ("height", &format!("{:.2}", mat.length_mm)),
+        ],
+    );
+    let _ = Text::new(label).show(ui);
+    if board.0 > mat.width_mm + 1e-8 || board.1 > mat.length_mm + 1e-8 {
+        let _ = Text::new(i18n::t(
+            "The page extends beyond this mat’s usable cut area.",
+        ))
+        .show(ui);
+    }
+    Button::new(i18n::t("Use cut area as page size"))
+        .id_salt("prep-use-size")
+        .show(ui)
+        .clicked()
+        .then_some((mat.width_mm, mat.length_mm))
+}
+
+/// Refuse an unavailable transport before starting any jobs in a batch.
+pub fn command_supported(command: &stencilcraft_engine::HardwareCommand) -> bool {
+    let stencilcraft_engine::HardwareCommand::Cut {
+        model,
+        bluetooth,
+        send: true,
+        ..
+    } = command
+    else {
+        return true;
+    };
+    let mode = bluetooth
+        .as_ref()
+        .map_or(0, |bt| if bt.ble { 1 } else { 2 });
+    caps(model).is_some_and(|c| connection_supported(c, mode))
+}
+
+impl StencilApp {
+    pub(crate) fn preparation_surface_ui(&mut self, ui: &mut egui::Ui) {
+        let board = (
+            self.engine.doc.board.width_mm,
+            self.engine.doc.board.height_mm,
+        );
+        let before = self.prefs.preparation_surface.clone();
+        if let Some((width_mm, height_mm)) = prep_controls(
+            ui,
+            self.send.model,
+            &mut self.prefs.preparation_surface,
+            board,
+        ) {
+            self.run_command(Command::DocumentSetBoard {
+                width_mm,
+                height_mm,
+            });
+        }
+        if self.prefs.preparation_surface != before {
+            self.save_prefs();
+        }
+    }
+
+    pub(crate) fn stock_size_ui(&mut self, ui: &mut egui::Ui) {
+        let _ = Text::new(i18n::t(stock_label(self.send.model))).show(ui);
+        let (mut width, mut height) = (
+            self.engine.doc.board.width_mm,
+            self.engine.doc.board.height_mm,
+        );
+        ui.horizontal(|ui| {
+            let _ = Text::new("Width").role(TypeRole::Label).show(ui);
+            let edit_w = NumberField::new("Width", Bind::given(Some(width)))
+                .id_salt("send-matless-width")
+                .range(1.0..=100000.0)
+                .max_decimals(1)
+                .unit("mm")
+                .show(ui);
+            let mut changed_w = false;
+            if let Some(Some(v)) = edit_w.events.value().copied()
+                && v.is_finite()
+            {
+                width = v.clamp(1.0, 100000.0);
+                changed_w = true;
+            }
+            let _ = Text::new("Length").role(TypeRole::Label).show(ui);
+            let edit_h = NumberField::new("Length", Bind::given(Some(height)))
+                .id_salt("send-matless-height")
+                .range(1.0..=100000.0)
+                .max_decimals(1)
+                .unit("mm")
+                .show(ui);
+            let mut changed_h = false;
+            if let Some(Some(v)) = edit_h.events.value().copied()
+                && v.is_finite()
+            {
+                height = v.clamp(1.0, 100000.0);
+                changed_h = true;
+            }
+            if changed_w || changed_h {
+                self.run_command(Command::DocumentSetBoard {
+                    width_mm: width,
+                    height_mm: height,
+                });
+            }
+        });
+    }
+
+    pub(crate) fn offline_make_ui(&mut self, ui: &mut egui::Ui, profile: Option<&Capabilities>) {
+        let gcode = profile.is_some_and(|c| c.protocol == stencilcraft_machine::ProtocolId::Gcode);
+        let message = if self.send.model == DESIGN_ONLY {
+            "Design only. Choose a machine for its preparation settings."
+        } else if gcode {
+            "File export only in Make. Export G-code for your machine controller."
+        } else {
+            "File export only in Make. Export SVG or DXF for your machine software."
+        };
+        let _ = Text::new(i18n::t(message)).show(ui);
+        self.preparation_surface_ui(ui);
+        self.stock_size_ui(ui);
+        let doc = &self.engine.doc;
+        let assigned: std::collections::BTreeSet<_> = doc
+            .operations
+            .iter()
+            .filter(|op| !op.kind.is_guide() && (!gcode || op.visible))
+            .flat_map(|op| op.members.iter().copied())
+            .collect();
+        let total = doc.shapes().filter(|s| !s.hidden).count();
+        let included = doc
+            .shapes()
+            .filter(|s| {
+                !s.hidden && assigned.contains(&s.id) && !s.cut_path().elements().is_empty()
+            })
+            .count();
+        let _ = Text::new(i18n::fill(
+            "Export includes {included} of {total} visible paths.",
+            &[
+                ("included", &included.to_string()),
+                ("total", &total.to_string()),
+            ],
+        ))
+        .show(ui);
+        if included < total {
+            let _ = Text::new(i18n::t(
+                "Assign the paths you want to export to a visible cutting or engraving operation.",
+            ))
+            .show(ui);
+        }
+        if !doc.images.is_empty() {
+            let _ = Text::new(i18n::t("These exports include vector paths only.")).show(ui);
+        }
+        let actions: &[_] = if gcode {
+            &[("Export G-code…", TopMenuAction::ExportGcode)]
+        } else {
+            &[
+                ("Export SVG…", TopMenuAction::ExportSvg),
+                ("Export DXF…", TopMenuAction::ExportDxf),
+            ]
+        };
+        for (label, action) in actions {
+            if Button::new(i18n::t(label))
+                .enabled(included > 0)
+                .id_salt(("make-export", label))
+                .show(ui)
+                .clicked()
+            {
+                self.handle_menu_action(*action);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable as _};
+    use stencilcraft_machine::Mat;
+
+    #[test]
+    fn file_preparation_uses_the_exact_model_and_never_enables_a_cutter_command() {
+        let mut app = StencilApp::new(None);
+        app.restore_machine_prefs();
+        assert_eq!(app.send.model, DESIGN_ONLY);
+        let board = app.engine.doc.board.clone();
+        for model in [
+            "cricut-joy",
+            "cricut-joy-xtra",
+            "cricut-maker",
+            "cricut-explore-air-2",
+            "cricut-maker-3",
+            "cricut-explore-3",
+            "cricut-venture",
+            "grbl-laser",
+            "graphtec-ce7000-60",
+        ] {
+            app.select_machine(model);
+            app.send.device = "previous device".into();
+            app.send.bluetooth_address = "previous address".into();
+            for mode in 0..=2 {
+                app.send.connection_mode = mode;
+                assert!(!app.cutter_chosen(), "{model}");
+                assert!(!command_supported(&app.cut_command(true)), "{model}");
+            }
+            assert_eq!(compatible_mat(model, Mat::Cameo12x12), Mat::None);
+            assert_eq!(app.engine.doc.board, board);
+            app.remember_machine_prefs();
+            let mut restored = StencilApp::new(None);
+            restored.prefs = app.prefs.clone();
+            restored.restore_machine_prefs();
+            assert_eq!(restored.send.model, model);
+            assert_eq!(restored.mat, Mat::None);
+        }
+    }
+
+    #[test]
+    fn cricut_new_document_cards_use_cut_area_and_model_specific_load_types() {
+        let mut app = StencilApp::new(None);
+        for model in [
+            "cricut-joy",
+            "cricut-joy-xtra",
+            "cricut-maker",
+            "cricut-explore-air-2",
+            "cricut-maker-3",
+            "cricut-explore-3",
+            "cricut-venture",
+        ] {
+            app.select_machine(model);
+            app.open_new_document(1);
+            let cards = app.new_doc.cards(&[]);
+            let mats = stencilcraft_layout::machines::preparation_mats(model);
+            assert_eq!(cards.len(), mats.len());
+            for (i, (card, mat)) in cards.iter().zip(mats).enumerate() {
+                app.new_doc.pick(i, card);
+                let choice = &app.new_doc.choice;
+                assert_eq!(choice.preparation_surface, mat.name);
+                assert_eq!(choice.mat, Mat::None);
+                assert_eq!(
+                    (choice.width_mm, choice.height_mm),
+                    (mat.width_mm, mat.length_mm)
+                );
+                assert!(
+                    choice.width_mm < mat.nominal_width_mm
+                        && choice.height_mm < mat.nominal_length_mm
+                );
+            }
+            assert_eq!(
+                prep_choice(model, "matless") == Some("matless"),
+                !matches!(model, "cricut-maker" | "cricut-explore-air-2")
+            );
+        }
+    }
+
+    #[test]
+    fn make_offers_svg_and_applies_a_cricut_cut_area_only_on_request() {
+        let mut app = StencilApp::new(None);
+        app.select_machine("cricut-joy-xtra");
+        app.run_command(Command::ShapeAddRect {
+            x: 1.0,
+            y: 1.0,
+            width: 5.0,
+            height: 5.0,
+        });
+        let original = app.engine.doc.clone();
+        let mut h = Harness::builder()
+            .with_size([720.0, 850.0])
+            .with_context_setup(|ctx| {
+                crate::framework::install_headless(ctx).expect("runtime");
+            })
+            .build_ui_state(|ui, app: &mut StencilApp| app.send_tab(ui), app);
+        h.run();
+        assert_eq!(h.state().engine.doc, original);
+        assert!(h.query_by_label("Find USB cutters").is_none());
+        assert!(h.query_by_label("Set AutoBlade depth").is_none());
+        assert!(h.query_by_label("Export SVG…").is_some());
+        h.get_by_label("Use cut area as page size").click();
+        h.run();
+        let mat = &stencilcraft_layout::machines::preparation_mats("cricut-joy-xtra")[0];
+        let doc = &h.state().engine.doc;
+        assert_eq!(
+            (doc.board.width_mm, doc.board.height_mm),
+            (mat.width_mm, mat.length_mm)
+        );
+        assert_eq!(doc.shapes, original.shapes);
+    }
+}

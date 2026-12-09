@@ -15,7 +15,7 @@ use stencilcraft_engine::Command;
 use stencilcraft_engine::document::DocumentCommand;
 
 use crate::panels::{labelled, number};
-use crate::{CanvasViewCommand, MAT_CHOICES, StencilApp};
+use crate::{CanvasViewCommand, StencilApp};
 
 /// Media sizes offered, as in Silhouette's Media Size list.
 pub const MEDIA_PRESETS: &[(PagePreset, &str)] = &[
@@ -28,6 +28,21 @@ pub const MEDIA_PRESETS: &[(PagePreset, &str)] = &[
     (PagePreset::JoyXtraMat8_5x12, "Joy Xtra 8.5 × 12 in"),
     (PagePreset::Custom, "Custom"),
 ];
+
+fn media_preset_available(model: &str, preset: PagePreset) -> bool {
+    use stencilcraft_machine::Mat;
+    match preset {
+        PagePreset::Mat12x12 => {
+            crate::mat_supported(crate::machine_catalog::caps(model), Mat::Cameo12x12)
+        }
+        PagePreset::Mat12x24 => {
+            crate::mat_supported(crate::machine_catalog::caps(model), Mat::Cameo12x24)
+        }
+        PagePreset::JoyMat4_5x6_5 | PagePreset::JoyMat4_5x12 => model == "cricut-joy",
+        PagePreset::JoyXtraMat8_5x12 => model == "cricut-joy-xtra",
+        _ => true,
+    }
+}
 
 /// The preset a `width` × `height` page matches in either orientation, else Custom.
 pub fn preset_for(width: f64, height: f64) -> PagePreset {
@@ -65,11 +80,9 @@ impl StencilApp {
         let mut turns = self.view.quarter_turns % 4;
         let mut mat = self.mat;
         let mat_before = self.mat;
-        let mut model = self.send.model;
-        let model_entries: Vec<Entry<stencilcraft_machine::Model>> = crate::MODEL_CHOICES
-            .iter()
-            .map(|(m, label)| Entry::new(*m, *label))
-            .collect();
+        let model_before = self.send.model;
+        let mut model = model_before;
+        let model_entries = crate::machine_catalog::entries();
         let mut prefs = self.prefs.clone();
         let snap = self.engine.doc.snap.clone();
         let (mut snap_grid, mut smart, mut tolerance) =
@@ -77,14 +90,6 @@ impl StencilApp {
         let grid = self.engine.doc.grid.clone();
         let mut spacing = grid.spacing_mm;
         let mut divisions = f64::from(grid.subdivisions.max(1));
-        let mat_entries: Vec<_> = MAT_CHOICES
-            .iter()
-            .map(|(choice, label)| Entry::new(*choice, *label))
-            .collect();
-        let media_entries: Vec<Entry<PagePreset>> = MEDIA_PRESETS
-            .iter()
-            .map(|(choice, label)| Entry::new(*choice, *label))
-            .collect();
         let orientation_entries = [Entry::new(false, "Portrait"), Entry::new(true, "Landscape")];
         let turn_entries = [
             Entry::new(0, "0°"),
@@ -103,14 +108,39 @@ impl StencilApp {
                                 .id_salt("page-machine")
                                 .show(ui);
                         });
-                        labelled(ui, "Cutting Mat", |ui| {
-                            let _ = Select::new("Cutting mat", Bind::bound(&mut mat), &mat_entries)
-                                .id_salt("page-mat")
+                        if model != model_before {
+                            prefs.preparation_surface.clear();
+                        }
+                        if let Some((pw, ph)) = crate::machine_catalog::prep_controls(
+                            ui,
+                            model,
+                            &mut prefs.preparation_surface,
+                            (w, h),
+                        ) {
+                            w = pw;
+                            h = ph;
+                        }
+                        mat = crate::machine_catalog::compatible_mat(model, mat);
+                        if crate::machine_catalog::has_mats(model) {
+                            let mat_entries = crate::machine_catalog::mat_entries(model);
+                            labelled(ui, "Cutting Mat", |ui| {
+                                let _ =
+                                    Select::new("Cutting mat", Bind::bound(&mut mat), &mat_entries)
+                                        .id_salt("page-mat")
+                                        .show(ui);
+                            });
+                            let _ = Checkbox::new(Bind::bound(&mut prefs.constrain_media))
+                                .label("Constrain Media to Cutting Mat")
                                 .show(ui);
-                        });
-                        let _ = Checkbox::new(Bind::bound(&mut prefs.constrain_media))
-                            .label("Constrain Media to Cutting Mat")
-                            .show(ui);
+                        }
+                        let media_entries: Vec<_> = MEDIA_PRESETS
+                            .iter()
+                            .filter(|(size, _)| media_preset_available(model, *size))
+                            .map(|(choice, label)| Entry::new(*choice, *label))
+                            .collect();
+                        if !media_preset_available(model, preset) {
+                            preset = PagePreset::Custom;
+                        }
                         labelled(ui, "Media Size", |ui| {
                             let _ =
                                 Select::new("Media size", Bind::bound(&mut preset), &media_entries)
@@ -257,8 +287,8 @@ impl StencilApp {
                     });
             });
 
+        self.select_machine(model);
         self.mat = mat;
-        self.send.model = model;
         let constrain = prefs.constrain_media;
         let mut target = None;
         if preset != before_preset {
@@ -294,6 +324,9 @@ impl StencilApp {
         if prefs != self.prefs {
             self.prefs = prefs;
             self.save_prefs();
+        }
+        if model != model_before || mat != mat_before {
+            self.remember_machine_prefs();
         }
         let tolerance_changed =
             tolerance.is_finite() && (tolerance - snap.tolerance_mm).abs() > 1e-9;

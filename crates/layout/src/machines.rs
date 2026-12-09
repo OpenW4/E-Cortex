@@ -11,6 +11,8 @@ const IN: f64 = 25.4;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MatSize {
     pub name: &'static str,
+    pub nominal_width_mm: f64,
+    pub nominal_length_mm: f64,
     pub width_mm: f64,
     pub length_mm: f64,
 }
@@ -55,11 +57,15 @@ pub struct MachineProfile {
 const CRICUT_MATS: &[MatSize] = &[
     MatSize {
         name: "12x12",
+        nominal_width_mm: 12.0 * IN,
+        nominal_length_mm: 12.0 * IN,
         width_mm: 11.5 * IN,
         length_mm: 11.5 * IN,
     },
     MatSize {
         name: "12x24",
+        nominal_width_mm: 12.0 * IN,
+        nominal_length_mm: 24.0 * IN,
         width_mm: 11.5 * IN,
         length_mm: 23.5 * IN,
     },
@@ -67,23 +73,70 @@ const CRICUT_MATS: &[MatSize] = &[
 const JOY_MATS: &[MatSize] = &[
     MatSize {
         name: "4.5x6.5",
+        nominal_width_mm: 4.5 * IN,
+        nominal_length_mm: 6.5 * IN,
         width_mm: 4.25 * IN,
         length_mm: 6.25 * IN,
     },
     MatSize {
         name: "4.5x12",
+        nominal_width_mm: 4.5 * IN,
+        nominal_length_mm: 12.0 * IN,
         width_mm: 4.25 * IN,
         length_mm: 11.75 * IN,
     },
 ];
+// Nominal carrier size and maximum ordinary cut, from the Cricut Joy Xtra
+// and Venture quick-start guides linked in docs/machine.md.
+const JOY_XTRA_MATS: &[MatSize] = &[MatSize {
+    name: "8.5x12",
+    nominal_width_mm: 8.5 * IN,
+    nominal_length_mm: 12.0 * IN,
+    width_mm: 8.25 * IN,
+    length_mm: 11.75 * IN,
+}];
+const VENTURE_MATS: &[MatSize] = &[
+    MatSize {
+        name: "24x12",
+        nominal_width_mm: 24.0 * IN,
+        nominal_length_mm: 12.0 * IN,
+        width_mm: 23.5 * IN,
+        length_mm: 11.5 * IN,
+    },
+    MatSize {
+        name: "24x28",
+        nominal_width_mm: 24.0 * IN,
+        nominal_length_mm: 28.0 * IN,
+        width_mm: 23.5 * IN,
+        length_mm: 27.5 * IN,
+    },
+];
+
+/// Ordinary adhesive mats for a specific file-preparation profile.
+pub fn preparation_mats(id: &str) -> &'static [MatSize] {
+    match id {
+        "cricut-joy" => JOY_MATS,
+        "cricut-joy-xtra" => JOY_XTRA_MATS,
+        "cricut-venture" => VENTURE_MATS,
+        "cricut-maker" | "cricut-maker-3" | "cricut-explore-air-2" | "cricut-explore-3" => {
+            CRICUT_MATS
+        }
+        _ => &[],
+    }
+}
+
 const CAMEO_MATS: &[MatSize] = &[
     MatSize {
         name: "12x12",
+        nominal_width_mm: 12.0 * IN,
+        nominal_length_mm: 12.0 * IN,
         width_mm: 12.0 * IN,
         length_mm: 12.0 * IN,
     },
     MatSize {
         name: "12x24",
+        nominal_width_mm: 12.0 * IN,
+        nominal_length_mm: 24.0 * IN,
         width_mm: 12.0 * IN,
         length_mm: 24.0 * IN,
     },
@@ -140,7 +193,7 @@ pub const MACHINES: &[MachineProfile] = &[
     MachineProfile {
         id: "cricut-joy-xtra",
         name: "Cricut Joy Xtra",
-        mats: &[],
+        mats: JOY_XTRA_MATS,
         roll: Some(Roll {
             width_mm: 8.5 * IN,
             max_length_mm: 48.0 * IN,
@@ -154,7 +207,7 @@ pub const MACHINES: &[MachineProfile] = &[
     MachineProfile {
         id: "cricut-venture",
         name: "Cricut Venture",
-        mats: &[],
+        mats: VENTURE_MATS,
         roll: Some(Roll {
             width_mm: 24.0 * IN,
             max_length_mm: 144.0 * IN,
@@ -184,6 +237,8 @@ pub const MACHINES: &[MachineProfile] = &[
         name: "Silhouette CAMEO 4 Plus / 5 Plus",
         mats: &[MatSize {
             name: "15x15",
+            nominal_width_mm: 15.0 * IN,
+            nominal_length_mm: 15.0 * IN,
             width_mm: 15.0 * IN,
             length_mm: 15.0 * IN,
         }],
@@ -202,6 +257,8 @@ pub const MACHINES: &[MachineProfile] = &[
         name: "Silhouette CAMEO 4 Pro",
         mats: &[MatSize {
             name: "24x24",
+            nominal_width_mm: 24.0 * IN,
+            nominal_length_mm: 24.0 * IN,
             width_mm: 24.0 * IN,
             length_mm: 24.0 * IN,
         }],
@@ -220,6 +277,8 @@ pub const MACHINES: &[MachineProfile] = &[
         name: "Silhouette Portrait 3/4",
         mats: &[MatSize {
             name: "8x12",
+            nominal_width_mm: 8.0 * IN,
+            nominal_length_mm: 12.0 * IN,
             width_mm: 8.0 * IN,
             length_mm: 12.0 * IN,
         }],

@@ -1187,12 +1187,30 @@ fn media_label(index: usize) -> String {
 /// Mat chooser entries: (device mat, label).
 pub const MAT_CHOICES: &[(stencilcraft_machine::Mat, &str)] = &[
     (stencilcraft_machine::Mat::None, "no mat"),
-    (stencilcraft_machine::Mat::Cameo12x12, "12×12"),
-    (stencilcraft_machine::Mat::Cameo12x24, "12×24"),
-    (stencilcraft_machine::Mat::Portrait8x12, "8×12 portrait"),
-    (stencilcraft_machine::Mat::CameoPlus15x15, "15×15 plus"),
-    (stencilcraft_machine::Mat::CameoPro24x24, "24×24 Pro"),
-    (stencilcraft_machine::Mat::Portrait8_5x12, "8.5×12 portrait"),
+    (
+        stencilcraft_machine::Mat::Cameo12x12,
+        "12 × 12 in (305 × 305 mm)",
+    ),
+    (
+        stencilcraft_machine::Mat::Cameo12x24,
+        "12 × 24 in (305 × 610 mm)",
+    ),
+    (
+        stencilcraft_machine::Mat::Portrait8x12,
+        "Portrait, 8 × 12 in (203 × 305 mm)",
+    ),
+    (
+        stencilcraft_machine::Mat::CameoPlus15x15,
+        "Plus, 15 × 15 in (381 × 381 mm)",
+    ),
+    (
+        stencilcraft_machine::Mat::CameoPro24x24,
+        "Pro, 24 × 24 in (610 × 610 mm)",
+    ),
+    (
+        stencilcraft_machine::Mat::Portrait8_5x12,
+        "Portrait, 8.5 × 12 in (216 × 305 mm)",
+    ),
 ];
 
 fn mat_supported(
@@ -6609,7 +6627,7 @@ impl StencilApp {
         ));
         if let Some((sd, sr, ed, er)) = program.bbox_mm {
             out.push(format!(
-                "cut area {:.0} x {:.0} mm ({} mat)",
+                "cut area {:.0} x {:.0} mm, mat: {}",
                 er - sr,
                 ed - sd,
                 mat_label(self.mat),

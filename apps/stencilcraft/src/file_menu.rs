@@ -24,6 +24,7 @@ impl ImportKind {
 /// A format File › Export writes with `stencilcraft_import::write_document`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportKind {
+    ArtworkSvg,
     Pdf,
     Png,
     Jpeg,
@@ -32,6 +33,7 @@ pub enum ExportKind {
 impl ExportKind {
     pub fn extension(self) -> &'static str {
         match self {
+            Self::ArtworkSvg => "svg",
             Self::Pdf => "pdf",
             Self::Png => "png",
             Self::Jpeg => "jpg",
@@ -40,6 +42,7 @@ impl ExportKind {
 
     fn label(self) -> &'static str {
         match self {
+            Self::ArtworkSvg => "SVG",
             Self::Pdf => "PDF",
             Self::Png => "PNG",
             Self::Jpeg => "JPEG",
@@ -78,6 +81,11 @@ impl StencilApp {
 
     /// The document as `kind`'s bytes.
     pub fn export_bytes(&self, kind: ExportKind) -> Result<Vec<u8>, String> {
+        if kind == ExportKind::ArtworkSvg {
+            return stencilcraft_svg::export_artwork(&self.engine.doc)
+                .map(String::into_bytes)
+                .map_err(|e| e.to_string());
+        }
         stencilcraft_import::write_document(&self.engine.doc, kind.extension(), EXPORT_DPI)
             .map_err(|e| e.to_string())
     }

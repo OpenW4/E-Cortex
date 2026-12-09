@@ -166,6 +166,9 @@ fn document_elements(
                 if let Some(line) = line {
                     style.push_str(&format!("stroke:{line};"));
                 }
+                if let Some(mm) = shape.production.stroke_width_mm {
+                    style.push_str(&format!("stroke-width:{mm};"));
+                }
                 if !style.is_empty() {
                     attributes.push(SvgAttribute::text("style", style));
                 }
@@ -197,6 +200,87 @@ fn document_elements(
         });
     }
     elements
+}
+
+/// The board at actual size with its artwork paths and placed images. Appearance
+/// is independent of the production operation assigned to a path.
+pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
+    doc.validate().map_err(|e| SvgError::Model(e.to_string()))?;
+    let mut elements: Vec<_> = doc
+        .images
+        .iter()
+        .map(|image| SvgElement::Image {
+            attributes: vec![SvgAttribute::text("preserveAspectRatio", "none")],
+            x: image.x_mm,
+            y: image.y_mm,
+            width: image.width_mm,
+            height: image.height_mm,
+            href: format!("data:image/png;base64,{}", image.png_base64),
+        })
+        .collect();
+    let parents = doc.group_parent_map();
+    let guides: BTreeSet<_> = doc
+        .operations
+        .iter()
+        .filter(|op| op.kind.is_guide())
+        .flat_map(|op| op.members.iter().copied())
+        .collect();
+    let shapes: HashMap<_, _> = doc.shapes().map(|shape| (shape.id, shape)).collect();
+    let layered: BTreeSet<_> = doc
+        .layers
+        .iter()
+        .flat_map(|layer| layer.members.iter().copied())
+        .collect();
+    let visible = doc
+        .layers
+        .iter()
+        .filter(|layer| layer.visible)
+        .flat_map(|layer| &layer.members)
+        .filter_map(|id| shapes.get(id).copied());
+    let unlayered = doc.shapes().filter(|shape| !layered.contains(&shape.id));
+    for shape in visible
+        .chain(unlayered)
+        .filter(|s| !s.hidden && !guides.contains(&s.id))
+    {
+        let production = &shape.production;
+        if production.fill_pattern.is_some() || production.fill_gradient.is_some() {
+            return Err(SvgError::Model(format!(
+                "artwork SVG cannot represent the fill on shape {}",
+                shape.id
+            )));
+        }
+        let paint = |value: Option<&str>, fallback: &str| {
+            value
+                .and_then(|s| craft_svg::color::parse_color(s).ok())
+                .map_or_else(|| fallback.to_owned(), |c| c.to_css())
+        };
+        let attributes = vec![
+            SvgAttribute::text("fill", paint(production.fill_color.as_deref(), "none")),
+            SvgAttribute::text("fill-rule", "evenodd"),
+            SvgAttribute::text("stroke", paint(production.line_color.as_deref(), "#000000")),
+            SvgAttribute::text(
+                "stroke-width",
+                production.stroke_width_mm.unwrap_or(0.25).to_string(),
+            ),
+        ];
+        let chain = stencilcraft_doc::canvas::group_chain_in(&parents, GroupChild::Shape(shape.id));
+        append_grouped(
+            &mut elements,
+            &chain,
+            SvgElement::Path {
+                attributes,
+                path: shape.path.clone(),
+            },
+        );
+    }
+    let (w, h) = (doc.board.width_mm, doc.board.height_mm);
+    Ok(SvgScene {
+        width_mm: w,
+        height_mm: h,
+        view_box: [0.0, 0.0, w, h],
+        elements,
+    }
+    .write_fixed_view_box())
 }
 
 pub fn export(doc: &Document) -> Result<String, SvgError> {
@@ -1014,10 +1098,12 @@ mod print_tests {
         if let Some(shape) = doc.get_shape_mut(id) {
             shape.production.fill_color = Some("#ff0000".into());
             shape.production.line_color = Some("not a colour".into());
+            shape.production.stroke_width_mm = Some(1.125);
         }
         let sheet = export_print_and_cut(&doc).expect("sheet");
         assert!(sheet.contains("fill:#ff0000;fill-rule:evenodd;"), "{sheet}");
         assert!(!sheet.contains("not a colour"));
+        assert!(sheet.contains("stroke-width:1.125;"));
         let plain = export(&doc).expect("svg");
         assert!(
             !plain.contains("fill:#ff0000"),

@@ -3344,6 +3344,7 @@ impl Engine {
         for (shape, &id) in source.shapes.iter().zip(&ids) {
             if let Some(copy) = self.doc.get_shape_mut(id) {
                 // Preserve artwork paint, not arbitrary source device settings.
+                copy.production.stroke_width_mm = shape.production.stroke_width_mm;
                 copy.production.line_color = shape.production.line_color.clone();
                 copy.production.fill_color = shape.production.fill_color.clone();
             }

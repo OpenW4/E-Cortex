@@ -592,3 +592,42 @@ fn assignment_json_is_additive_idempotent_geometry_invariant_and_undoable() {
     assert!(engine.undo());
     assert_eq!(engine.doc, before_doc);
 }
+
+#[test]
+fn stroke_width_roundtrips_as_artwork_without_changing_production() {
+    let mut engine = Engine::default();
+    let a = add(&mut engine, rect_path(4.0, 4.0, 20.0, 20.0));
+    let b = add(&mut engine, rect_path(30.0, 8.0, 8.0, 8.0));
+    // Artwork can be edited and exported before assigning it to a machine operation.
+    for op in &mut engine.doc.operations {
+        op.members.retain(|id| *id != b);
+    }
+    let before = engine.doc.clone();
+    let cut_svg = stencilcraft_svg::export(&before).unwrap();
+    let set = |engine: &mut Engine, ids: &[u64], width: Option<f64>| {
+        run(
+            engine,
+            serde_json::json!({"command": "shapes.set-stroke-width",
+            "params": {"ids": ids, "width_mm": width}}),
+        )
+    };
+    assert!(set(&mut engine, &[a, b], Some(-0.5)).is_err());
+    assert!(set(&mut engine, &[a, before.next_shape_id], Some(1.5)).is_err());
+    assert_eq!(engine.doc, before);
+    set(&mut engine, &[a, b], Some(1.5)).unwrap();
+    let saved = engine.doc.save_json().unwrap();
+    let opened = stencilcraft_doc::Document::load_json(&saved).unwrap();
+    assert_eq!(stencilcraft_svg::export(&opened).unwrap(), cut_svg);
+    let art = stencilcraft_svg::export_artwork(&opened).unwrap();
+    assert_eq!(art.matches("stroke-width=\"1.5\"").count(), 2, "{art}");
+    for shape in opened.shapes() {
+        assert_eq!(shape.path, before.get_shape(shape.id).unwrap().path);
+        assert_eq!(shape.production.stroke_width_mm, Some(1.5));
+    }
+    set(&mut engine, &[a, b], None).unwrap();
+    assert_eq!(engine.doc, before);
+    assert!(engine.undo());
+    assert_eq!(engine.doc, opened);
+    assert!(engine.undo());
+    assert_eq!(engine.doc, before);
+}

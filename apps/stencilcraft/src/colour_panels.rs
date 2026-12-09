@@ -7,7 +7,7 @@ use craft_ui::choice::Swatch;
 use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft_ui::display::Text;
 use craft_ui::sections::Panel;
-use craft_ui::text::TextField;
+use craft_ui::text::{NumberField, TextField};
 use eframe::egui;
 use stencilcraft_doc::CutStyle;
 use stencilcraft_engine::{Command, ProductionCommand, ProductionField};
@@ -88,6 +88,51 @@ impl StencilApp {
         }
     }
 
+    fn stroke_width_control(&mut self, ui: &mut egui::Ui) {
+        let mut widths = self
+            .selected_shapes
+            .iter()
+            .filter_map(|id| self.engine.doc.get_shape(*id))
+            .map(|shape| shape.production.stroke_width_mm);
+        let first = widths.next().flatten();
+        let mixed = widths.any(|width| width != first);
+        let unit = stencilcraft_ui_egui::length_unit();
+        let per = unit.per_mm();
+        let label = crate::i18n::t("Stroke width");
+        let _ = Text::new(label.clone()).role(TypeRole::Label).show(ui);
+        let edit = NumberField::new(
+            label,
+            Bind::given(first.filter(|_| !mixed).map(|mm| mm * per)),
+        )
+        .id_salt("artwork-stroke-width")
+        .mixed_word(mixed)
+        .automatic(!mixed)
+        .range(0.0..=stencilcraft_doc::canvas::MAX_STROKE_MM * per)
+        .unit(unit.symbol().to_owned())
+        .max_decimals(unit.decimals().saturating_add(1))
+        .enabled(!self.selected_shapes.is_empty())
+        .show(ui);
+        let reset = button(
+            ui,
+            &crate::i18n::t("Use default hairline"),
+            mixed || first.is_some(),
+        );
+        let change = if reset {
+            Some(None)
+        } else {
+            edit.events
+                .value()
+                .copied()
+                .map(|value| value.map(|shown| shown / per))
+        };
+        if let Some(width_mm) = change {
+            self.run_command(Command::Production(ProductionCommand::SetStrokeWidth {
+                ids: self.selected_shapes.clone(),
+                width_mm,
+            }));
+        }
+    }
+
     fn colour_panel(&mut self, ui: &mut egui::Ui, target: ColourTarget) {
         let any = !self.selected_shapes.is_empty();
         let current = self.selection_colour(target);
@@ -135,6 +180,7 @@ impl StencilApp {
                     picked = Some(None);
                 }
                 if target == ColourTarget::Line {
+                    self.stroke_width_control(ui);
                     ui.horizontal(|ui| {
                         if button(ui, "Cut", any) {
                             self.pending_style = Some(CutStyle::Cut);
@@ -305,6 +351,54 @@ impl StencilApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stroke_panel_edits_and_resets_selected_paths_through_accesskit() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
+        let mut app = StencilApp::new(None);
+        for x in [5.0, 20.0] {
+            app.run_command(Command::ShapeAddRect {
+                x,
+                y: 2.0,
+                width: 5.0,
+                height: 5.0,
+            });
+        }
+        let ids = app
+            .engine
+            .doc
+            .shapes()
+            .map(|shape| shape.id)
+            .collect::<Vec<_>>();
+        app.set_selection(ids);
+        let mut h = Harness::builder()
+            .with_size([650.0, 700.0])
+            .with_context_setup(|ctx| {
+                crate::framework::install_headless(ctx).expect("install runtime");
+            })
+            .build_ui_state(|ui, app: &mut StencilApp| app.line_style_panel(ui), app);
+        h.run();
+        h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Stroke width")
+            .set_value_accesskit(2.0);
+        h.run();
+        assert!(
+            h.state()
+                .engine
+                .doc
+                .shapes()
+                .all(|s| s.production.stroke_width_mm.is_some_and(|w| w > 0.0))
+        );
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Use default hairline")
+            .click();
+        h.run();
+        assert!(
+            h.state()
+                .engine
+                .doc
+                .shapes()
+                .all(|s| s.production.stroke_width_mm.is_none())
+        );
+    }
 
     #[test]
     fn colours_set_clear_and_select() {

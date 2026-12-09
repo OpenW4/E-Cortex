@@ -989,6 +989,11 @@ pub fn paint_document(
                 .collect();
                 painter.add(egui::Shape::mesh(even_odd_fill(&polygons, clip, fill)));
             }
+            if !options.kerf_preview
+                && let Some(mm) = shape.production.stroke_width_mm
+            {
+                width = mm as f32 * view.zoom;
+            }
             if options.outline_view {
                 width = 1.0;
             }
@@ -2832,6 +2837,50 @@ mod tests {
         // 5 spacing lines a side, and 9 subdivision lines a side (every 5 mm).
         assert_eq!(count(egui::Color32::from_rgb(200, 0, 0)), 10);
         assert_eq!(count(egui::Color32::from_rgb(0, 0, 200)), 18);
+    }
+
+    #[test]
+    fn artwork_width_scales_with_zoom_while_outline_view_stays_thin() {
+        let mut doc = stencilcraft_doc::Document::default();
+        let mut path = kurbo::BezPath::new();
+        path.move_to((5.0, 5.0));
+        path.line_to((20.0, 5.0));
+        let id = doc.push_shape(0, path).unwrap().id;
+        doc.get_shape_mut(id).unwrap().production.stroke_width_mm = Some(3.0);
+        let width = |zoom, outline_view| {
+            let view = View {
+                zoom,
+                ..View::default()
+            };
+            let start = view.world_to_screen(kurbo::Point::new(5.0, 5.0));
+            painted(|p| {
+                paint_document(
+                    p,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 200.0)),
+                    &doc,
+                    &view,
+                    CanvasLayers {
+                        backdrop: None,
+                        image_textures: &Default::default(),
+                    },
+                    CanvasOptions {
+                        outline_view,
+                        show_grid: false,
+                        ..CanvasOptions::default()
+                    },
+                    &SelectionState::default(),
+                )
+            })
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Path(p) if p.points.first() == Some(&start) => Some(p.stroke.width),
+                _ => None,
+            })
+            .unwrap()
+        };
+        assert!(width(4.0, false) > width(2.0, false));
+        assert!(width(2.0, false) > width(2.0, true));
+        assert_eq!(width(2.0, true), width(4.0, true));
     }
 
     #[test]

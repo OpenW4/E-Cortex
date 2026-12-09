@@ -199,12 +199,12 @@ clean-room posture for studying Silhouette Studio and Cricut Design Space.
 28. **Line and fill styles for pens and specialty tools**: shapes are cut or engrave,
     with a line colour and a solid fill colour (Line Style and Fill Color panels, drawn on
     the canvas and on the Print & Cut sheet). Sketch, stipple, emboss/deboss patterns,
-    pop-up cards and image effects are in the Effects panel. Missing: dashed lines with
-    joins and caps, line widths, gradient/pattern fills, and a spelling check for text.
+    pop-up cards and image effects are in the Effects panel. Panels › Stroke edits visual
+    width, which File › Export Artwork SVG preserves. Missing: dashed lines with
+    joins and caps, gradient/pattern fills, and a spelling check for text.
 29. **Outline Stroke and Expand**: Object › Path › Outline Stroke (`path.outline-stroke`)
     turns a stroked or open path into a closed cuttable outline, and Object › Expand
-    converts live shapes and text to plain paths. A stroke width per shape (to outline at
-    that width) is missing.
+    converts live shapes and text to plain paths. Outline Stroke still uses the Modify panel width.
 30. **Mirror on mat and load type**: Machine › Mirror on Mat, Load Type (on a mat or
     without one / roll) and Mat Preview exist, and Make validates matless sheet sizes with
     optional AutoBlade depth. Roller margins, Pop-out cutting ([research and protocol
@@ -241,7 +241,7 @@ clean-room posture for studying Silhouette Studio and Cricut Design Space.
     straight lines only).
 37. **Select menu**: Select Inverse, Select Same (fill, stroke, layer, operation), Next
     Object Above/Below, Select by Color and saved selections (Save/Edit Selection) exist.
-    Select Same stroke weight is missing (shapes have no stroke weight).
+    Select Same stroke weight is missing.
 38. **Rhinestone, lattice and other generators**: the Effects panel runs rhinestone,
     sketch, stipple, emboss patterns, warp, puzzle, pop-up card, weed lines, lattice and
     stencil bridges, with a live preview; Free Distort and Lattice Distort bend shapes by

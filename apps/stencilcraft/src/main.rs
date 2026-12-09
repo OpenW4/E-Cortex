@@ -58,6 +58,7 @@ mod bulk;
 mod click_draw;
 mod colour_panels;
 mod control;
+mod control_access;
 mod design_file_compatibility;
 mod distort_tool;
 mod doc_tabs;
@@ -2289,6 +2290,10 @@ impl StencilApp {
             pending.push(job);
         }
         for job in pending {
+            if let Some(reply) = control_access::request(ctx, &job.line) {
+                let _ = job.reply.send(reply);
+                continue;
+            }
             if let Some(path) = screenshot_request(&job.line) {
                 request_screenshot(ctx, path, job);
                 continue;
@@ -2399,6 +2404,7 @@ impl StencilApp {
         if let Some(port) = self.control_port {
             let ctx = cc.egui_ctx.clone();
             self.control_jobs = control::serve(port, move || ctx.request_repaint());
+            control_access::install(&cc.egui_ctx);
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

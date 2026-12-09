@@ -893,6 +893,8 @@ fn mats_schema() -> serde_json::Value {
         "copies": {"type": "integer", "minimum": 1, "maximum": 100},
         "spacing_mm": number,
         "nest": {"type": "boolean"},
+        "algorithm": {"type": "string", "enum": ["bounding-box", "voxel"], "description": "Packer when nesting: bounding-box (default) or voxel (contour-aware; needs nest; falls back to bounding-box)"},
+        "voxel_mm": {"type": "number", "minimum": 0.1, "maximum": 10, "description": "Voxel cell size in mm, for algorithm voxel (default 1)"},
         "rotation_step_deg": number,
         "mirror_on": ints,
         "mirror_off": ints,
@@ -1477,7 +1479,7 @@ const ENGINE_TOOLS: &[(&str, &str, &str)] = &[
     (
         "production_mats",
         "production.mats",
-        "Lay pieces onto mats by material/colour/operation: copies, spacing, nesting with rotation steps, mirror per mat, mat-free.",
+        "Lay pieces onto mats by material/colour/operation: copies, spacing, nesting with rotation steps (bounding-box or contour-aware voxel), mirror per mat, mat-free. Each mat reports the algorithm that placed it (voxel falls back to bounding-box; null for the column layout).",
     ),
     (
         "production_job",

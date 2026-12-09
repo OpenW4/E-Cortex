@@ -379,14 +379,19 @@ key. `shapes.set-production` assigns the selected IDs to a matching operation wh
 default the smallest that fits the largest piece), `mat_free` (roll feed: length reported
 with roller margins and the minimum length), `copies` (1–100), `spacing_mm` (0–100, default
 3), `nest` (skyline packing, big pieces first; off is Cricut's down-the-mat columns),
-`rotation_step_deg` (0 or 1–180, default 90; at most 36 angles), `mirror_on` / `mirror_off`
+`algorithm` (`bounding-box` default, or `voxel`: each piece's outline rasterised on a
+`voxel_mm` grid, 0.1–10, default 1, so concave pieces use one another's gaps and spacing is
+kept from the real outline; needs `nest`), `rotation_step_deg` (0 or 1–180, default 90; at
+most 36 angles), `mirror_on` / `mirror_off`
 (mat indices; iron-on, HTV and Infusible Ink materials mirror automatically), `page`
 (`width_mm`, `height_mm` default US Letter; `marks` `silhouette`/`cricut`/`four-corner`;
 `mark_length_mm` 20, `mark_thickness_mm` 0.5, `mark_inset_mm` 15.9). Pieces are grouped onto
 mats by print-then-cut / material / colour. A piece too big for the mat (or for the machine's
 Print Then Cut maximum) is an error naming the shape and the limit. Mat coordinates are mm
 from the top-left of the cut area, y down the mat; each placement carries its
-document → mat `transform`.
+document → mat `transform`. Each mat reports the `algorithm` that actually placed its pieces:
+`voxel`, `bounding-box` (also when voxel packing could not place a group: every mat of that
+group falls back), or `null` for the column layout.
 
 **Job options**: `mats` (above), `cut_by` (`operation`, `line-color`, `fill-color`, `layer`),
 `groups` (`[{key, tool 1|2, enabled, passes?, overcut_mm?}]` per group key), `order`

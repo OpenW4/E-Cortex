@@ -641,7 +641,7 @@ fn engine_tool_schema(command: &str) -> (serde_json::Value, serde_json::Value) {
             json!({"id": {"type": "integer"}, "x": number, "y": number, "width": number, "height": number}),
             json!(["id", "x", "y", "width", "height"]),
         ),
-        "image.remove" => (json!({"id": {"type": "integer"}}), json!(["id"])),
+        "image.fit-board" | "image.remove" => (json!({"id": {"type": "integer"}}), json!(["id"])),
         "text.add" | "text.edit" => {
             let string = json!({"type": "string"});
             let boolean = json!({"type": "boolean"});
@@ -1146,6 +1146,11 @@ const ENGINE_TOOLS: &[(&str, &str, &str)] = &[
         "image_remove_background",
         "image.remove-background",
         "Make a placed image's background transparent: flood fill from the border through colours within tolerance (0-100 %) of the border's dominant colour.",
+    ),
+    (
+        "image_fit_board",
+        "image.fit-board",
+        "Centre a placed image on the main board and scale it proportionally to fit. Args: id.",
     ),
     (
         "image_set_bounds",

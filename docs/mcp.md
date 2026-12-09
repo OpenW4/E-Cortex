@@ -35,7 +35,7 @@ and `machine_dry_run` (see [Cutting machines](#cutting-machines)), the replicate
 `shapes_replicate_side`, `shapes_replicate_array`, `shapes_replicate_fill`,
 `shapes_mirror_copy`, `shapes_rotate_copies` and `shapes_offset` (see
 [Replicate and offset](#replicate-and-offset)), and the image tools `image_trace`,
-`image_remove_background`, `image_set_bounds` and `image_remove` (see
+`image_remove_background`, `image_set_bounds`, `image_fit_board` and `image_remove` (see
 [Import and trace](#import-and-trace)), and the text tools `text_add`, `text_edit`,
 `text_to_outlines`, `text_ungroup`, `text_fonts` and `text_monogram` (see [Text](#text)). Their
 `export_dxf`, `export_gcode`, `tile_run`, `tile_preview`, `command_execute`, and the
@@ -479,6 +479,7 @@ imports without those parts; what was skipped is printed to the server's stderr 
 document coordinates (y down) and holes negative. `image_remove_background` flood-fills
 from the border through colours within `tolerance` % of the border's dominant colour and
 makes them transparent. The underlying engine commands are `image.place`, `image.remove`,
+`image.fit-board {id}` (centre and fit the entire image on the main board using its pixel aspect ratio),
 `image.set-bounds {id, x, y, width, height}`, `image.trace` and `image.remove-background`,
 all reachable through `command_execute` too.
 

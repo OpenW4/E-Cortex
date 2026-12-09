@@ -295,6 +295,10 @@ pub enum Command {
     #[serde(rename = "image.remove")]
     ImageRemove { id: u64 },
 
+    /// Centre a placed image on the main board at the largest size that fits its pixel aspect ratio.
+    #[serde(rename = "image.fit-board")]
+    ImageFitBoard { id: u64 },
+
     /// Move/resize a placed image, millimetres.
     #[serde(rename = "image.set-bounds")]
     ImageSetBounds {
@@ -1000,6 +1004,7 @@ impl Engine {
                 | Command::LayerRemove { .. }
                 | Command::ImagePlace { .. }
                 | Command::ImageRemove { .. }
+                | Command::ImageFitBoard { .. }
                 | Command::ImageSetBounds { .. }
                 | Command::ImageTrace { .. }
                 | Command::ImageTraceColours { .. }
@@ -1711,6 +1716,24 @@ impl Engine {
                     return Err(no_image("image.remove", id));
                 }
                 Ok(Effect::ImageRemoved { id })
+            }
+            Command::ImageFitBoard { id } => {
+                let board = &self.doc.board;
+                let image = self
+                    .doc
+                    .images
+                    .iter_mut()
+                    .find(|image| image.id == id)
+                    .ok_or_else(|| no_image("image.fit-board", id))?;
+                let w = f64::from(image.width_px);
+                let h = f64::from(image.height_px);
+                let scale = (board.width_mm / w).min(board.height_mm / h);
+                image.width_mm = w * scale;
+                image.height_mm = h * scale;
+                image.x_mm = (board.width_mm - image.width_mm) / 2.0;
+                image.y_mm = (board.height_mm - image.height_mm) / 2.0;
+                self.doc.validate().map_err(invalid("image.fit-board"))?;
+                Ok(Effect::ImageChanged { id })
             }
             Command::ImageSetBounds {
                 id,
@@ -6258,6 +6281,32 @@ mod tests {
         assert_eq!(engine.redo_labels(), vec![labels[1].clone()]);
         assert!(engine.redo());
         assert_eq!(engine.undo_labels(), labels);
+    }
+
+    #[test]
+    fn fit_image_to_board_centres_without_distortion_and_undo_restores_placement() {
+        let mut engine = Engine::default();
+        for (w, h) in [(20, 2), (2, 20)] {
+            let pixels = craft_raster_codecs::common::Pixels::new(w, h);
+            let image = stencilcraft_raster::place(&pixels, "photo", 300.0).unwrap();
+            let Effect::ImageAdded { id } = engine.run(Command::ImagePlace { image }).unwrap()
+            else {
+                panic!("expected ImageAdded");
+            };
+            let original = engine.doc.images.clone();
+            engine.run(Command::ImageFitBoard { id }).unwrap();
+            let fitted = engine.doc.images.last().unwrap();
+            let board = &engine.doc.board;
+            assert!(
+                (fitted.width_mm / fitted.height_mm - f64::from(w) / f64::from(h)).abs() < 1e-9
+            );
+            assert!((2.0 * fitted.x_mm + fitted.width_mm - board.width_mm).abs() < 1e-9);
+            assert!((2.0 * fitted.y_mm + fitted.height_mm - board.height_mm).abs() < 1e-9);
+            assert!(fitted.x_mm >= -1e-9 && fitted.y_mm >= -1e-9);
+            assert!(fitted.x_mm.abs().min(fitted.y_mm.abs()) < 1e-9);
+            assert!(engine.undo());
+            assert_eq!(engine.doc.images, original);
+        }
     }
 
     #[test]

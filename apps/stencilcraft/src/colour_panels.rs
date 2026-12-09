@@ -102,7 +102,7 @@ impl StencilApp {
         let label = crate::i18n::t("Stroke width");
         let _ = Text::new(label.clone()).role(TypeRole::Label).show(ui);
         let edit = NumberField::length(label, Bind::given(first.filter(|_| !mixed)), units)
-            .id_salt("artwork-stroke-width")
+            .id_salt(("artwork-stroke-width", &self.selected_shapes))
             .mixed_word(mixed)
             .automatic(!mixed)
             .range(0.0..=stencilcraft_doc::canvas::MAX_STROKE_MM)
@@ -117,7 +117,7 @@ impl StencilApp {
         let change = if reset {
             Some(None)
         } else {
-            edit.events.value().copied()
+            edit.events.committed().copied()
         };
         if let Some(width_mm) = change {
             self.run_command(Command::Production(ProductionCommand::SetStrokeWidth {

@@ -166,7 +166,8 @@ fn document_elements(
                 if let Some(line) = line {
                     style.push_str(&format!("stroke:{line};"));
                 }
-                if let Some(mm) = shape.production.stroke_width_mm {
+                // A zero width prints as the default hairline, so it inherits the class width.
+                if let Some(mm) = shape.production.stroke_width_mm.filter(|mm| *mm > 0.0) {
                     attributes.push(artwork_width_attribute(mm));
                 }
                 if !style.is_empty() {
@@ -209,7 +210,8 @@ fn artwork_width_attribute(mm: f64) -> SvgAttribute {
 }
 
 /// The board at actual size with its artwork paths and placed images. Appearance
-/// is independent of the production operation assigned to a path.
+/// is independent of the production operation assigned to a path. Hidden shapes, hidden
+/// contours and shapes that belong only to guide operations are left out.
 pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
     doc.validate().map_err(|e| SvgError::Model(e.to_string()))?;
     let mut elements: Vec<_> = doc
@@ -277,7 +279,7 @@ pub fn export_artwork(doc: &Document) -> Result<String, SvgError> {
             &chain,
             SvgElement::Path {
                 attributes,
-                path: shape.path.clone(),
+                path: shape.cut_path().into_owned(),
             },
         );
     }
@@ -424,7 +426,8 @@ pub fn export_tile_preview(
 /// Silhouette's Print & Cut page: the page itself (printed at 100 %) with registration marks
 /// on it (`marks`: `[x, y, width, height]` rectangles in page millimetres) and the design's
 /// fills and line colours. A cut or engrave line with no colour of its own prints only with
-/// `print_cut_lines` (Silhouette's Print Cut Lines), as a thin line; otherwise it is left out.
+/// `print_cut_lines` (Silhouette's Print Cut Lines), as a line of the shape's own width (a
+/// 0.25 mm hairline when it has none or zero); otherwise it is left out.
 pub fn export_print_sheet(
     doc: &Document,
     marks: &[[f64; 4]],
@@ -1083,6 +1086,68 @@ mod print_tests {
         let lines = export_print_sheet(&doc, &[], true).expect("sheet");
         assert!(lines.contains("stroke: #000000"), "{lines}");
         assert!(!lines.contains("stroke: none"));
+    }
+
+    fn square(x: f64) -> BezPath {
+        let mut path = BezPath::new();
+        path.move_to((x, 1.0));
+        path.line_to((x + 4.0, 1.0));
+        path.line_to((x + 4.0, 5.0));
+        path.close_path();
+        path
+    }
+
+    fn operation(id: u64, kind: OperationKind, members: Vec<u64>) -> Operation {
+        Operation {
+            id,
+            name: "op".to_string(),
+            kind,
+            settings: OperationSettings::default(),
+            color: None,
+            visible: true,
+            locked: false,
+            members,
+            icon: None,
+        }
+    }
+
+    #[test]
+    fn artwork_leaves_out_guide_only_shapes_and_hidden_contours() {
+        let mut doc = Document::default();
+        let cut = doc.push_shape(0, square(1.0)).expect("shape").id;
+        let guide = doc.push_shape(0, square(20.0)).expect("shape").id;
+        let mut two = square(40.0);
+        two.move_to((50.0, 1.0));
+        two.line_to((54.0, 1.0));
+        two.line_to((54.0, 5.0));
+        two.close_path();
+        let holed = doc.push_shape(0, two).expect("shape").id;
+        doc.operations.clear();
+        doc.operations
+            .push(operation(1, OperationKind::Cut, vec![cut, holed]));
+        doc.operations
+            .push(operation(2, OperationKind::Guide, vec![guide]));
+        if let Some(shape) = doc.get_shape_mut(holed) {
+            shape.production.hidden_contours = vec![1];
+        }
+        let art = export_artwork(&doc).expect("artwork");
+        assert_eq!(art.matches("<path").count(), 2, "{art}");
+        assert!(!art.contains("M20"), "guide-only shape is left out: {art}");
+        assert!(!art.contains("M50"), "hidden contour is left out: {art}");
+    }
+
+    #[test]
+    fn print_sheet_prints_a_zero_width_line_as_the_default_hairline() {
+        let mut doc = Document::default();
+        let id = doc.push_shape(0, square(1.0)).expect("shape").id;
+        doc.operations.clear();
+        doc.operations
+            .push(operation(1, OperationKind::Cut, vec![id]));
+        if let Some(shape) = doc.get_shape_mut(id) {
+            shape.production.stroke_width_mm = Some(0.0);
+        }
+        let sheet = export_print_sheet(&doc, &[], true).expect("sheet");
+        assert!(!sheet.contains("stroke-width=\"0\""), "{sheet}");
     }
 
     #[test]

@@ -292,7 +292,7 @@ produces a response with `id: null`. No request may abort the session on a bad p
 | `doc.save` | `{path}` | `{path}` |
 | `doc.summary` | `{}` | `{layers, shapes, kerf_mm, board: [w, h]}` |
 | `kerf.apply` | `{width_mm}` | `{width_mm}` |
-| `export.svg` | `{path, artwork?}` | `{path}`. Set `artwork: true` for a page-sized artwork SVG with visual stroke widths and unassigned paths. The default exports production geometry. |
+| `export.svg` | `{path, artwork?}` | `{path}`. Set `artwork: true` for a page-sized artwork SVG with visual stroke widths and unassigned paths; hidden shapes, hidden contours and guide-only shapes are left out. The default exports production geometry. |
 | `export.dxf` | `{path}` | `{path}` |
 | `export.gcode` | `{path, feed?, power?, engrave_power?, passes?, ramp?, mode?}` | `{path}` |
 | `tile.run` | `{path, sheet_w, sheet_h, overlap, marks?}` | `{tiles: n}` |

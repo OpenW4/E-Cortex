@@ -26,7 +26,10 @@ mod bluetooth;
 mod net;
 #[cfg(feature = "serial")]
 mod serial;
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 mod usb;
 
 #[cfg(all(feature = "bluetooth", target_os = "linux"))]
@@ -38,7 +41,10 @@ pub use bluetooth::BluetoothTransport;
 pub use net::TcpTransport;
 #[cfg(feature = "serial")]
 pub use serial::SerialTransport;
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 pub use usb::{UsbTransport, list_usb_devices};
 
 #[cfg(all(feature = "bluetooth", any(target_os = "linux", target_os = "macos")))]
@@ -390,12 +396,18 @@ impl TransportSpec {
     }
 }
 
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 fn open_usb(location: Option<&str>) -> Result<Box<dyn Transport>, MachineError> {
     Ok(Box::new(UsbTransport::open(location)?))
 }
 
-#[cfg(not(all(feature = "usb", not(target_arch = "wasm32"))))]
+#[cfg(not(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+)))]
 fn open_usb(_location: Option<&str>) -> Result<Box<dyn Transport>, MachineError> {
     Err(MachineError::Config(
         "USB support is not built in: rebuild with --features usb".to_string(),

@@ -18,7 +18,8 @@ serde = { workspace = true }
 # The machine table (`machines.toml`); MIT OR Apache-2.0, wasm-buildable.
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 serialport = { version = "4", optional = true, default-features = false }
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# `nusb` has no FreeBSD backend (and does not build on wasm32).
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "freebsd")))'.dependencies]
 nusb = { version = "0.2.7", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

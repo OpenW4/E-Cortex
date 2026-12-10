@@ -58,7 +58,10 @@ pub use transport::{
 };
 #[cfg(all(feature = "bluetooth", any(target_os = "linux", target_os = "macos")))]
 pub use transport::{BleTransport, list_ble_devices};
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 pub use transport::{UsbTransport, list_usb_devices};
 
 pub use craft_plotter::gpgl::ETX;

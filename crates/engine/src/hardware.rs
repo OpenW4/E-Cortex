@@ -264,14 +264,20 @@ fn execute(
     }
 }
 
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 fn devices() -> Result<serde_json::Value, machine::MachineError> {
     Ok(serde_json::Value::Array(machine::list_usb_devices()?.into_iter().map(|d| {
         let caps = machine::DeviceRegistry::builtin().by_usb(d.vendor_id, d.product_id);
         serde_json::json!({"location":d.location,"product":d.product,"model":caps.map(|c| &c.id),"name":caps.map(|c| &c.name)})
     }).collect()))
 }
-#[cfg(not(all(feature = "usb", not(target_arch = "wasm32"))))]
+#[cfg(not(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+)))]
 fn devices() -> Result<serde_json::Value, machine::MachineError> {
     Err(machine::MachineError::Config(
         "USB support is disabled in this build".into(),
@@ -351,7 +357,10 @@ pub fn status_label(status: &machine::DeviceStatus) -> String {
     }
 }
 
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 fn usb_status(location: &str) -> Result<serde_json::Value, machine::MachineError> {
     let mut transport = machine::UsbTransport::open(Some(location))?;
     use machine::Transport as _;
@@ -360,12 +369,18 @@ fn usb_status(location: &str) -> Result<serde_json::Value, machine::MachineError
     let firmware = machine::query_version(&mut transport).ok();
     Ok(serde_json::json!({"status": status_label(&status), "firmware": firmware}))
 }
-#[cfg(not(all(feature = "usb", not(target_arch = "wasm32"))))]
+#[cfg(not(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+)))]
 fn usb_status(_: &str) -> Result<serde_json::Value, machine::MachineError> {
     devices()
 }
 
-#[cfg(all(feature = "usb", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+))]
 fn send_usb(
     caps: &machine::Capabilities,
     location: &str,
@@ -391,7 +406,10 @@ fn send_usb(
     let report = driver.send(job, &mut machine::NoHooks)?;
     Ok(serde_json::json!({"sent":true,"bytes":report.bytes,"firmware":report.version}))
 }
-#[cfg(not(all(feature = "usb", not(target_arch = "wasm32"))))]
+#[cfg(not(all(
+    feature = "usb",
+    not(any(target_arch = "wasm32", target_os = "freebsd"))
+)))]
 fn send_usb(
     _: &machine::Capabilities,
     _: &str,

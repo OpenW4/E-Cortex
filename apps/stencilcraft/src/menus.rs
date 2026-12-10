@@ -1665,7 +1665,14 @@ mod tests {
                 assert!(!enabled, "{label} is planned but enabled");
             }
         }
-        for wanted in ["Weld", "Paste in Front", "Make", "Send…", "Inverse"] {
+        let send_item = if crate::machine_catalog::caps(app.send.model)
+            .is_some_and(crate::machine_catalog::direct)
+        {
+            "Send…"
+        } else {
+            "Make…"
+        };
+        for wanted in ["Weld", "Paste in Front", "Make", send_item, "Inverse"] {
             assert!(items.iter().any(|(l, ..)| l == wanted), "missing {wanted}");
         }
         // Items whose engine commands exist now dispatch them instead of the placeholder.

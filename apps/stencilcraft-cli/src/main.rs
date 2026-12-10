@@ -65,6 +65,10 @@ fn main() -> Result<(), String> {
             stencilcraft_doc::save_to(&stencilcraft_testkit::starter(), out)
                 .map_err(|e| e.to_string())
         }
+        Some("-V" | "--version" | "version") => {
+            println!("stencilcraft-cli {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         None | Some("-h" | "--help" | "help") => {
             print_help();
             Ok(())

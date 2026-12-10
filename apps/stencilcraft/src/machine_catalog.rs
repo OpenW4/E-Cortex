@@ -45,8 +45,10 @@ pub fn connection_supported(machine: &Capabilities, mode: MakeConnection) -> boo
         && machine.make_connections.contains(&mode)
         && match mode {
             MakeConnection::Usb => {
-                cfg!(all(feature = "usb", not(target_arch = "wasm32")))
-                    && machine.usb_ids().is_some()
+                cfg!(all(
+                    feature = "usb",
+                    not(any(target_arch = "wasm32", target_os = "freebsd"))
+                )) && machine.usb_ids().is_some()
             }
             MakeConnection::BluetoothLe => {
                 cfg!(all(

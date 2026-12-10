@@ -99,13 +99,18 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-09 — `--control` answers a new `ui.find` method: it names one control of the
+  real window by accessible name, role and ancestor, and returns its rect in window points,
+  whether it is enabled and focused, and its state fields. It is served by `craft-automation`
+  from the AccessKit tree the window keeps only while the control port is on; JSON-RPC
+  notifications and invalid requests get no reply.
+  Measured: `cargo xtask ci`.
 - 2026-12-09 — Production mats nest by outline: `production.mats` (and the job and print
   sheet options) take `algorithm: voxel` and `voxel_mm`, packing with craft-nest's voxel
   packer so concave pieces share gaps; pieces a mat cannot take go on to further mats. A
   group it cannot place falls back to bounding boxes, and every mat reports the packer that
   placed it. Two 200 mm L pieces that need two 12x12 mats by bounding box share one.
   Measured: `cargo test -p stencilcraft-layout -p stencilcraft-engine`.
-
 - 2026-12-09 — New Document offers seven stamp blank sizes in millimetres under Stamps.
   Landscape and portrait use the existing orientation control. These presets size the
   artwork only. [Blank dimensions](https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000209824-about-the-silhouette-mint-)

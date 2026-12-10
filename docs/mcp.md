@@ -409,7 +409,7 @@ and `path`; Print Then Cut mats also carry their `registration` marks.
 dpi?}` plus the print options; PDF is one page per sheet at actual size; PNG is one file per
 sheet (`-NN` suffix when there are several, 50–1200 dpi).
 
-The desktop app's `--control` socket also answers two window methods the headless session
+The desktop app's `--control` socket also answers four window methods the headless session
 cannot (legacy envelope only):
 
 | Method | Params | Result |
@@ -417,6 +417,7 @@ cannot (legacy envelope only):
 | `app.screenshot` | `{path}` | `{path, size: [w, h]}`: the next painted frame as a PNG |
 | `app.select` | `{ids}` | `{selected}`: sets the canvas selection (unknown ids are dropped) |
 | `app.view` | `{kerf_preview?, theme?}` | `{kerf_preview, theme}`: turns the kerf preview on or off and sets the theme (`light`/`dark`) |
+| `ui.find` | `{name, role?, within?, index?}` | `{name, role, rect, enabled, focused, …}`: `rect` is `[left, top, width, height]` in window points, or null when the control has no bounds; the control the window reports to assistive technology, by its accessible name; `role` is an AccessKit role name and `within` an ancestor's name. Ambiguous or missing matches are an error naming why. |
 
 Every socket request is handed to the window, which runs it on its next frame. With the
 screen locked or the window minimized or covered no frames run, so the socket waits at most

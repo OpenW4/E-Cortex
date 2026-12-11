@@ -11128,6 +11128,13 @@ mod tests {
         assert_eq!(app.engine.doc.kerf.width_mm, committed);
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn pressure_slider_drag_cancel_restores_value() {
         let ctx = egui::Context::default();
@@ -11482,6 +11489,13 @@ mod tests {
         assert!(app.status.contains("not installed"), "{}", app.status);
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn shared_send_sliders_accept_input() {
         let ctx = egui::Context::default();
@@ -11621,6 +11635,13 @@ mod tests {
         assert!(app.pending_zoom.is_none());
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn material_selection_updates_overrides_and_cancel_restores_selection() {
         let ctx = egui::Context::default();
@@ -11679,6 +11700,13 @@ mod tests {
         assert_eq!(app.send.speed_override, media.speed.unwrap_or(5));
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn material_selection_changes_encoded_dry_run_commands() {
         let ctx = egui::Context::default();
@@ -11745,6 +11773,13 @@ mod tests {
         assert!(updated.iter().any(|line| line.starts_with('D')));
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn selected_model_and_mat_change_dry_run_setup() {
         let ctx = egui::Context::default();
@@ -11841,6 +11876,13 @@ mod tests {
         assert!(updated.iter().any(|line| line.starts_with('D')));
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn screen_reader_actions_select_material_and_update_dry_run() {
         use egui::accesskit::{Action, ActionRequest, Role, TreeId};
@@ -11917,6 +11959,13 @@ mod tests {
         assert!(summary.iter().any(|line| line == "!10,1"));
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn material_selector_supports_accessible_focus_and_keyboard_selection() {
         use egui::accesskit::{Action, ActionRequest, HasPopup, Role, TreeId};
@@ -12029,6 +12078,13 @@ mod tests {
         );
     }
 
+    #[cfg(any(
+        all(
+            feature = "usb",
+            not(any(target_arch = "wasm32", target_os = "freebsd"))
+        ),
+        all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+    ))]
     #[test]
     fn custom_overrides_and_bounding_box_preview_reach_dry_run_program() {
         let ctx = egui::Context::default();
@@ -12206,22 +12262,31 @@ mod tests {
             node_center(&out, "Preview kerf compensation"),
         );
         assert!(app.kerf_preview);
-        let out = frame(&ctx, &mut app, vec![], StencilApp::send_tab);
-        click(
-            &ctx,
-            &mut app,
-            StencilApp::send_tab,
-            node_center(&out, "Bounding box preview"),
-        );
-        assert!(app.send.bbox_only);
-        let out = frame(&ctx, &mut app, vec![], StencilApp::send_tab);
-        click(
-            &ctx,
-            &mut app,
-            StencilApp::send_tab,
-            node_center(&out, "Bounding box preview"),
-        );
-        assert!(!app.send.bbox_only);
+        #[cfg(any(
+            all(
+                feature = "usb",
+                not(any(target_arch = "wasm32", target_os = "freebsd"))
+            ),
+            all(feature = "bluetooth", any(target_os = "linux", target_os = "macos"))
+        ))]
+        {
+            let out = frame(&ctx, &mut app, vec![], StencilApp::send_tab);
+            click(
+                &ctx,
+                &mut app,
+                StencilApp::send_tab,
+                node_center(&out, "Bounding box preview"),
+            );
+            assert!(app.send.bbox_only);
+            let out = frame(&ctx, &mut app, vec![], StencilApp::send_tab);
+            click(
+                &ctx,
+                &mut app,
+                StencilApp::send_tab,
+                node_center(&out, "Bounding box preview"),
+            );
+            assert!(!app.send.bbox_only);
+        }
     }
 
     #[test]
